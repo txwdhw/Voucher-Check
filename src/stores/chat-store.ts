@@ -78,7 +78,7 @@ interface ChatState {
   activeReport: CheckReport | null;
   isRunning: boolean;
   setActiveClient: (clientId: string) => void;
-  startGeneralConversation: () => void;
+  startGeneralConversation: () => string;
   setActiveGeneralConversation: (conversationId: string) => void;
   renameGeneralConversation: (conversationId: string, title: string) => void;
   deleteGeneralConversation: (conversationId: string) => void;
@@ -164,21 +164,21 @@ export const useChatStore = create<ChatState>()(
           };
         }),
 
-      startGeneralConversation: () =>
-        set((state) => {
-          const conversation = createGeneralConversation();
-          return {
-            activeClientId: null,
-            activeGeneralConversationId: conversation.id,
-            generalConversations: [conversation, ...state.generalConversations],
-            generalMessages: conversation.messages,
-            files: [],
-            messages: conversation.messages,
-            activeReport: null,
-            progress: null,
-            industry: state.industry
-          };
-        }),
+      startGeneralConversation: () => {
+        const conversation = createGeneralConversation();
+        set((state) => ({
+          activeClientId: null,
+          activeGeneralConversationId: conversation.id,
+          generalConversations: [conversation, ...state.generalConversations],
+          generalMessages: conversation.messages,
+          files: [],
+          messages: conversation.messages,
+          activeReport: null,
+          progress: null,
+          industry: state.industry
+        }));
+        return conversation.id;
+      },
 
       setActiveGeneralConversation: (conversationId) =>
         set((state) => {

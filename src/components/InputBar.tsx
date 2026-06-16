@@ -33,10 +33,17 @@ export function InputBar() {
   const reportModel = resolveModelForTask(activeModelId, 'report-summary');
   const addArtifact = useArtifactStore((state) => state.addArtifact);
 
-  function ensureGeneralConversation() {
-    if (!activeClientId && !activeGeneralConversationId) {
-      startGeneralConversation();
+  function ensureConversationScope() {
+    if (activeClientId) {
+      return activeClientId;
     }
+    if (activeGeneralConversationId) {
+      return activeGeneralConversationId;
+    }
+    if (!activeClientId && !activeGeneralConversationId) {
+      return startGeneralConversation();
+    }
+    return null;
   }
 
   function focusTextareaSoon() {
@@ -49,7 +56,7 @@ export function InputBar() {
       return;
     }
     event.preventDefault();
-    ensureGeneralConversation();
+    ensureConversationScope();
     focusTextareaSoon();
   }
 
@@ -105,7 +112,7 @@ export function InputBar() {
       return;
     }
 
-    ensureGeneralConversation();
+    const scopeId = ensureConversationScope();
 
     const userMessage = {
       id: crypto.randomUUID(),
@@ -122,10 +129,10 @@ export function InputBar() {
       return;
     }
 
-    await askModel(text, conversationHistory);
+    await askModel(text, conversationHistory, scopeId);
   }
 
-  async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>) {
+  async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
     setRunning(true);
     try {
@@ -144,7 +151,7 @@ export function InputBar() {
         }
       });
       const finalAnswer = stripThinkingContent(result.answer);
-      const artifact = buildArtifactCandidate(text, finalAnswer, activeClientId ?? activeGeneralConversationId ?? 'general');
+      const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
       if (artifact) {
         addArtifact(artifact);
         addMessage({
@@ -290,7 +297,7 @@ export function InputBar() {
             value={draft}
             rows={2}
             placeholder="输入问题，或发送“凭证分析”开始检查"
-            onFocus={ensureGeneralConversation}
+            onFocus={ensureConversationScope}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {

@@ -13,11 +13,9 @@ interface ArtifactState {
     content: string;
     sourcePrompt: string;
   }) => GeneratedArtifact;
-  setActiveArtifact: (artifactId: string) => void;
+  setActiveArtifact: (artifactId: string | null) => void;
   getArtifacts: (scopeId: string) => GeneratedArtifact[];
 }
-
-export const generalArtifactScope = 'general';
 
 export const useArtifactStore = create<ArtifactState>()(
   persist(

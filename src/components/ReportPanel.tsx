@@ -17,7 +17,7 @@ export function ReportPanel() {
   const report = useChatStore((state) => state.activeReport);
   const activeClientId = useChatStore((state) => state.activeClientId);
   const activeGeneralConversationId = useChatStore((state) => state.activeGeneralConversationId);
-  const scopeId = activeClientId ?? activeGeneralConversationId ?? 'general';
+  const scopeId = activeClientId ?? activeGeneralConversationId ?? 'unscoped';
   const artifacts = useArtifactStore((state) => state.artifacts.filter((artifact) => artifact.scopeId === scopeId));
   const activeArtifactId = useArtifactStore((state) => state.activeArtifactId);
   const setActiveArtifact = useArtifactStore((state) => state.setActiveArtifact);

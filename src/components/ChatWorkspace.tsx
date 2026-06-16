@@ -12,6 +12,7 @@ export function ChatWorkspace() {
   const [reportOpen, setReportOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const lastArtifactCreatedAt = useArtifactStore((state) => state.lastCreatedAt);
+  const setActiveArtifact = useArtifactStore((state) => state.setActiveArtifact);
   const {
     clients,
     activeClientId,
@@ -41,6 +42,10 @@ export function ChatWorkspace() {
       setReportOpen(true);
     }
   }, [lastArtifactCreatedAt]);
+
+  useEffect(() => {
+    setActiveArtifact(null);
+  }, [activeClientId, activeGeneralConversationId, setActiveArtifact]);
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
