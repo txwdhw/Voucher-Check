@@ -112,6 +112,7 @@ type PersistedChatState = Pick<
 >;
 
 const seededClientIds = new Set(['client-hengyuan', 'client-yunqi', 'client-ruihe']);
+const defaultWorkspaceRoot = 'D:\\VoucherAI工作空间';
 
 const initialGeneralMessages: ChatMessage[] = [];
 
@@ -140,7 +141,7 @@ export const useChatStore = create<ChatState>()(
       generalConversations: [initialGeneralConversation],
       activeGeneralConversationId: initialGeneralConversation.id,
       generalMessages: initialGeneralMessages,
-      workspaceRoot: 'D:\\VoucherAI工作空间',
+      workspaceRoot: defaultWorkspaceRoot,
       activeModelId: 'auto',
       activeClientId: null,
       messages: initialGeneralMessages,
@@ -400,7 +401,7 @@ export const useChatStore = create<ChatState>()(
           )
         })),
 
-      setWorkspaceRoot: (rootPath) => set({ workspaceRoot: rootPath }),
+      setWorkspaceRoot: (rootPath) => set({ workspaceRoot: normalizeWorkspaceRoot(rootPath) }),
       setActiveModelId: (modelId) => set({ activeModelId: modelId }),
 
       setActiveWorkspaceFolder: (folder) =>
@@ -674,7 +675,7 @@ export const useChatStore = create<ChatState>()(
           generalMessages:
             migratedGeneralConversations.find((item) => item.id === activeGeneralConversationId)?.messages ??
             migratedGeneralConversations[0].messages,
-          workspaceRoot: state.workspaceRoot || 'D:\\VoucherAI工作空间',
+          workspaceRoot: normalizeWorkspaceRoot(state.workspaceRoot),
           activeModelId: state.activeModelId || 'auto',
           industry: state.industry || 'manufacturing'
         };
@@ -683,6 +684,7 @@ export const useChatStore = create<ChatState>()(
         if (!state) {
           return;
         }
+        state.workspaceRoot = normalizeWorkspaceRoot(state.workspaceRoot);
         state.clients = state.clients.map(normalizeClientWorkspace);
         state.generalConversations = state.generalConversations.map(sanitizeGeneralConversation);
         if (!state.generalConversations.length) {
@@ -750,6 +752,23 @@ function normalizeClientWorkspace(client: ClientWorkspace): ClientWorkspace {
     taxpayerType: client.taxpayerType ?? 'general_vat',
     accountingStandard: client.accountingStandard ?? 'enterprise_standard'
   };
+}
+
+export function normalizeWorkspaceRoot(rootPath?: string | null): string {
+  const trimmed = rootPath?.trim();
+  if (!trimmed) {
+    return defaultWorkspaceRoot;
+  }
+
+  const withoutTrailingSlash = trimmed.replace(/[\\/]+$/, '');
+  const segments = withoutTrailingSlash.split(/[\\/]+/);
+  const workspaceIndex = segments.findIndex((segment) => /^Vo[un]cherAI工作空间$/i.test(segment));
+
+  if (workspaceIndex >= 0) {
+    return segments.slice(0, workspaceIndex + 1).join('\\');
+  }
+
+  return withoutTrailingSlash;
 }
 
 function sanitizeGeneralConversation(conversation: GeneralConversation): GeneralConversation {

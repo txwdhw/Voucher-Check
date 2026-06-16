@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { useChatStore } from '../stores/chat-store';
+import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
 import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
 
 const statusText = {
@@ -134,8 +134,9 @@ export function WorkspaceSidebar({
       if (!selected) {
         return;
       }
-      setSelectedRoot(selected);
-      setWorkspaceRoot(selected);
+      const normalizedRoot = normalizeWorkspaceRoot(selected);
+      setSelectedRoot(normalizedRoot);
+      setWorkspaceRoot(normalizedRoot);
     } catch (error) {
       window.alert(`选择文件夹失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -147,7 +148,7 @@ export function WorkspaceSidebar({
       if (!selected) {
         return;
       }
-      setEditRoot(selected);
+      setEditRoot(normalizeWorkspaceRoot(selected));
     } catch (error) {
       window.alert(`选择文件夹失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -162,7 +163,7 @@ export function WorkspaceSidebar({
 
     setIsSubmitting(true);
     try {
-      const rootPath = selectedRoot || workspaceRoot;
+      const rootPath = normalizeWorkspaceRoot(selectedRoot || workspaceRoot);
       setWorkspaceRoot(rootPath);
       const folder = await window.voucherAI.ensureWorkspaceFolder({
         rootPath,
@@ -209,7 +210,7 @@ export function WorkspaceSidebar({
     }
 
     const name = editName.trim();
-    const rootPath = editRoot || workspaceRoot;
+    const rootPath = normalizeWorkspaceRoot(editRoot || workspaceRoot);
     if (!name) {
       return;
     }
