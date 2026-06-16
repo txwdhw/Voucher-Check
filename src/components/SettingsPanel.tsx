@@ -11,12 +11,12 @@ interface SettingsPanelProps {
 
 type SettingsTab = 'model' | 'mcp' | 'exemption' | 'rules' | 'batch';
 
-const settingsTabs: Array<{ id: SettingsTab; label: string; description: string }> = [
-  { id: 'model', label: '模型配置', description: 'AI 服务商、模型名、API Key' },
-  { id: 'mcp', label: 'MCP 工具', description: '外部工具服务与鉴权' },
-  { id: 'exemption', label: '豁免中心', description: '试运行、转正、撤销' },
-  { id: 'rules', label: '规则管理', description: '规则启停、等级、阈值' },
-  { id: 'batch', label: '批量跑账套', description: '多账套任务队列' }
+const settingsTabs: Array<{ id: SettingsTab; label: string; description: string; group: string; icon: string }> = [
+  { id: 'model', label: '模型服务', description: 'AI 服务商、模型名、API Key', group: '智能能力', icon: '☁' },
+  { id: 'mcp', label: 'MCP 工具', description: '外部工具服务与鉴权', group: '智能能力', icon: '◇' },
+  { id: 'exemption', label: '豁免中心', description: '试运行、转正、撤销', group: '凭证检查', icon: '✓' },
+  { id: 'rules', label: '规则管理', description: '规则启停、等级、阈值', group: '凭证检查', icon: '⚙' },
+  { id: 'batch', label: '批量跑账套', description: '多账套任务队列', group: '凭证检查', icon: '▦' }
 ];
 
 const emptyModel: ModelConfig = {
@@ -168,37 +168,60 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   return (
     <div className="settings-backdrop" role="dialog" aria-modal="true">
       <section className="settings-panel">
-        <header>
-          <div>
-            <div className="eyebrow">Settings</div>
-            <h2>系统配置</h2>
-          </div>
-          <button className="ghost-button" onClick={onClose}>
-            关闭
-          </button>
-        </header>
-
         <div className="settings-layout">
-          <nav className="settings-side-tabs" role="tablist" aria-label="设置分类">
+          <nav className="settings-icon-rail" aria-label="设置快捷入口">
+            <div className="settings-user-dot" aria-hidden="true">●</div>
             {settingsTabs.map((tab) => (
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
                 className={activeTab === tab.id ? 'active' : ''}
                 key={tab.id}
+                title={tab.label}
                 onClick={() => setActiveTab(tab.id)}
               >
-                <strong>{tab.label}</strong>
-                <span>{tab.description}</span>
+                <span>{tab.icon}</span>
               </button>
             ))}
           </nav>
 
+          <nav className="settings-side-tabs" role="tablist" aria-label="设置分类">
+            <div className="settings-side-title">设置</div>
+            {['智能能力', '凭证检查'].map((group) => (
+              <div className="settings-tab-group" key={group}>
+                <div className="settings-tab-group-title">{group}</div>
+                {settingsTabs.filter((tab) => tab.group === group).map((tab) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.id}
+                    className={activeTab === tab.id ? 'active' : ''}
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                  >
+                    <span className="settings-tab-icon" aria-hidden="true">{tab.icon}</span>
+                    <span className="settings-tab-copy">
+                      <strong>{tab.label}</strong>
+                      <span>{tab.description}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
+
           <div className="settings-content" role="tabpanel">
+            <header className="settings-content-header">
+              <div>
+                <span>{settingsTabs.find((tab) => tab.id === activeTab)?.group}</span>
+                <h2>{settingsTabs.find((tab) => tab.id === activeTab)?.label}</h2>
+              </div>
+              <button className="ghost-button" onClick={onClose}>
+                关闭
+              </button>
+            </header>
+
             {activeTab === 'model' ? (
               <div className="settings-section settings-tab-panel">
-                <h3>AI 模型</h3>
                 <div className="model-config-grid">
                   <div className="model-list">
                     {settings?.models.map((model) => (

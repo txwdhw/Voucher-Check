@@ -2017,91 +2017,190 @@ select,
   display: grid;
   place-items: center;
   background: rgb(31 42 42 / 0.32);
+  z-index: 300;
 }
 
 .settings-panel {
   display: grid;
-  width: min(1180px, calc(100vw - 40px));
-  height: min(820px, calc(100vh - 40px));
-  grid-template-rows: auto minmax(0, 1fr);
+  width: min(1120px, calc(100vw - 36px));
+  height: min(760px, calc(100vh - 36px));
   border: 1px solid var(--line-strong);
   border-radius: 8px;
-  background: var(--surface);
+  background: #f4f5f4;
   box-shadow: 0 24px 60px rgb(31 42 42 / 0.2);
   overflow: hidden;
-}
-
-.settings-panel header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  padding: 18px 20px;
 }
 
 .settings-layout {
   display: grid;
   min-height: 0;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 46px 250px minmax(0, 1fr);
+}
+
+.settings-icon-rail {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 14px;
+  border-right: 1px solid #d9dedb;
+  background: #ffffff;
+  padding: 12px 0;
+}
+
+.settings-user-dot {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--green);
+  color: #ffffff;
+  font-size: 12px;
+}
+
+.settings-icon-rail button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #596663;
+  font-size: 16px;
+}
+
+.settings-icon-rail button:hover,
+.settings-icon-rail button.active {
+  background: #edf4f1;
+  color: var(--green);
 }
 
 .settings-side-tabs {
   display: grid;
   align-content: start;
+  gap: 14px;
+  border-right: 1px solid #d9dedb;
+  background: #f8f9f8;
+  padding: 18px 10px;
+}
+
+.settings-side-title {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 900;
+  padding: 0 10px 4px;
+}
+
+.settings-tab-group {
+  display: grid;
   gap: 6px;
-  border-right: 1px solid var(--line);
-  background: #f4f7f5;
-  padding: 14px;
+}
+
+.settings-tab-group-title {
+  color: #8a9692;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0;
+  padding: 0 10px;
 }
 
 .settings-side-tabs button {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 14px;
   background: transparent;
-  color: var(--muted);
-  padding: 10px;
+  color: var(--ink);
+  padding: 8px 10px;
   text-align: left;
 }
 
 .settings-side-tabs button:hover,
 .settings-side-tabs button.active {
-  border-color: var(--line-strong);
+  border-color: #d7dedb;
   background: white;
 }
 
 .settings-side-tabs button.active {
-  color: var(--green);
-  box-shadow: 0 1px 4px rgb(31 42 42 / 0.08);
+  box-shadow: 0 1px 8px rgb(31 42 42 / 0.08);
 }
 
-.settings-side-tabs strong,
-.settings-side-tabs span {
+.settings-tab-icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  border-radius: 7px;
+  background: #edf1ef;
+  color: #4f605c;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.settings-side-tabs button.active .settings-tab-icon {
+  background: var(--green);
+  color: white;
+}
+
+.settings-tab-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.settings-tab-copy strong,
+.settings-tab-copy span {
   display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.settings-side-tabs strong {
-  color: currentColor;
+.settings-tab-copy strong {
+  color: var(--ink);
   font-size: 13px;
   font-weight: 900;
   white-space: nowrap;
 }
 
-.settings-side-tabs span {
+.settings-tab-copy span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.35;
 }
 
 .settings-content {
   min-width: 0;
   overflow: auto;
-  padding: 16px;
+  background: #f4f5f4;
+  padding: 16px 20px 20px;
+}
+
+.settings-content-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.settings-content-header span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.settings-content-header h2 {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 22px;
+  line-height: 1.25;
 }
 
 .settings-section {
@@ -2118,7 +2217,7 @@ select,
 }
 
 .settings-section h3 {
-  margin: 0 0 10px;
+  margin: 0 0 12px;
 }
 
 .settings-row {
@@ -2182,8 +2281,8 @@ select,
   gap: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fbfdfc;
-  padding: 12px;
+  background: white;
+  padding: 16px;
 }
 
 .model-config-head,
@@ -2220,16 +2319,16 @@ select,
 }
 
 .mcp-config-form {
-  max-width: 720px;
+  max-width: 740px;
 }
 
 .settings-content > .exemption-center,
 .settings-content > .rule-manager,
 .settings-content > .batch-runner {
   min-height: 0;
-  border: 0;
+  border: 1px solid var(--line);
   box-shadow: none;
-  padding: 0;
+  padding: 16px;
 }
 
 .inline-toggle {
