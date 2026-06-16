@@ -52,6 +52,7 @@ export function WorkspaceSidebar({
     renameGeneralConversation,
     deleteGeneralConversation,
     createClient,
+    deleteClient,
     updateClientInfo,
     setIndustry,
     setFiles,
@@ -280,6 +281,15 @@ export function WorkspaceSidebar({
         : `已选择分析目录：${source.basePath}，但没有识别到 .xls/.xlsx/.csv 文件。请重新选择月份文件夹或直接选择文件。`,
       files: source.files
     });
+  }
+
+  function removeClient(client: { id: string; name: string }) {
+    setContextMenu(null);
+    const confirmed = window.confirm(`删除客户「${client.name}」？此操作只会从应用列表移除客户，不会删除本地工作空间文件。`);
+    if (!confirmed) {
+      return;
+    }
+    deleteClient(client.id);
   }
 
   function openConversationMenu(
@@ -593,6 +603,10 @@ export function WorkspaceSidebar({
           <button onClick={() => void selectClientAnalysisSource(menuClient.id)}>
             <strong>选择分析月份</strong>
             <span>选择客户空间下的月份文件夹或凭证/报表文件</span>
+          </button>
+          <button className="danger" onClick={() => removeClient(menuClient)}>
+            <strong>删除客户</strong>
+            <span>仅移除客户卡片，不删除本地文件</span>
           </button>
         </div>
       ) : null}

@@ -83,6 +83,7 @@ interface ChatState {
   renameGeneralConversation: (conversationId: string, title: string) => void;
   deleteGeneralConversation: (conversationId: string) => void;
   createClient: (input: CreateClientInput) => void;
+  deleteClient: (clientId: string) => void;
   updateClientInfo: (input: UpdateClientInput) => void;
   updateActiveClientPeriod: (period: string) => void;
   setWorkspaceRoot: (rootPath: string) => void;
@@ -288,6 +289,49 @@ export const useChatStore = create<ChatState>()(
             files: data.files,
             messages: data.messages,
             activeReport: data.activeReport,
+            progress: null
+          };
+        }),
+
+      deleteClient: (clientId) =>
+        set((state) => {
+          const clients = state.clients.filter((client) => client.id !== clientId);
+          const { [clientId]: _removed, ...workspaceData } = state.workspaceData;
+          if (state.activeClientId !== clientId) {
+            return {
+              clients,
+              workspaceData
+            };
+          }
+
+          const fallbackClient = clients[0] ?? null;
+          if (fallbackClient) {
+            const data = workspaceData[fallbackClient.id] ?? createEmptyWorkspaceData(fallbackClient.name);
+            return {
+              clients,
+              workspaceData,
+              activeClientId: fallbackClient.id,
+              industry: fallbackClient.industry,
+              files: data.files,
+              messages: data.messages,
+              activeReport: data.activeReport,
+              progress: null
+            };
+          }
+
+          const conversation =
+            state.generalConversations.find((item) => item.id === state.activeGeneralConversationId) ??
+            state.generalConversations[0] ??
+            initialGeneralConversation;
+          return {
+            clients,
+            workspaceData,
+            activeClientId: null,
+            activeGeneralConversationId: conversation.id,
+            generalMessages: conversation.messages,
+            files: [],
+            messages: conversation.messages,
+            activeReport: null,
             progress: null
           };
         }),
