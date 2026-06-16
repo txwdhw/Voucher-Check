@@ -1,6 +1,4 @@
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useMemo, useState } from 'react';
 import { useArtifactStore } from '../stores/artifact-store';
 import { useChatStore } from '../stores/chat-store';
@@ -18,10 +16,9 @@ export function ReportPanel() {
   const activeClientId = useChatStore((state) => state.activeClientId);
   const activeGeneralConversationId = useChatStore((state) => state.activeGeneralConversationId);
   const [isArtifactSectionOpen, setIsArtifactSectionOpen] = useState(true);
+  const [isVoucherReportOpen, setIsVoucherReportOpen] = useState(true);
   const scopeId = activeClientId ?? activeGeneralConversationId ?? 'unscoped';
   const artifacts = useArtifactStore((state) => state.artifacts.filter((artifact) => artifact.scopeId === scopeId));
-  const activeArtifactId = useArtifactStore((state) => state.activeArtifactId);
-  const setActiveArtifact = useArtifactStore((state) => state.setActiveArtifact);
   const displayArtifacts = useMemo(() => {
     if (!report?.markdown_report?.trim()) {
       return artifacts;
@@ -41,76 +38,71 @@ export function ReportPanel() {
     };
     return [reportArtifact, ...artifacts];
   }, [artifacts, report, scopeId]);
-  const activeArtifact = useMemo(
-    () => displayArtifacts.find((artifact) => artifact.id === activeArtifactId) ?? displayArtifacts[0] ?? null,
-    [activeArtifactId, displayArtifacts]
-  );
 
   if (!report && !displayArtifacts.length) {
     return (
       <aside className="report-panel output-overview-panel" aria-label="产出栏">
-        <OutputOverview
-          artifacts={displayArtifacts}
+        <CollapsiblePanelBlock
+          title="产出文档"
+          meta="暂无"
           isOpen={isArtifactSectionOpen}
           onToggle={() => setIsArtifactSectionOpen((open) => !open)}
-        />
+        >
+          <ArtifactSection artifacts={displayArtifacts} />
+        </CollapsiblePanelBlock>
       </aside>
     );
   }
 
   return (
     <aside className="report-panel">
-      <OutputOverview
-        artifacts={displayArtifacts}
+      {report ? (
+        <CollapsiblePanelBlock
+          title="凭证检查"
+          meta={`${report.score}/100`}
+          isOpen={isVoucherReportOpen}
+          onToggle={() => setIsVoucherReportOpen((open) => !open)}
+        >
+          <VoucherReportSection />
+        </CollapsiblePanelBlock>
+      ) : null}
+      <CollapsiblePanelBlock
+        title="产出文档"
+        meta={displayArtifacts.length ? `${displayArtifacts.length} 个` : '暂无'}
         isOpen={isArtifactSectionOpen}
         onToggle={() => setIsArtifactSectionOpen((open) => !open)}
-      />
-      {report ? <VoucherReportSection /> : null}
-      {isArtifactSectionOpen ? (
-        <ArtifactSection artifacts={displayArtifacts} activeArtifact={activeArtifact} onSelect={setActiveArtifact} />
-      ) : null}
+      >
+        <ArtifactSection artifacts={displayArtifacts} />
+      </CollapsiblePanelBlock>
     </aside>
   );
 }
 
-function OutputOverview({
-  artifacts,
+function CollapsiblePanelBlock({
+  title,
+  meta,
   isOpen,
-  onToggle
+  onToggle,
+  children
 }: {
-  artifacts: GeneratedArtifact[];
+  title: string;
+  meta?: string;
   isOpen: boolean;
   onToggle: () => void;
+  children: ReactNode;
 }) {
   return (
-    <section className="output-overview">
-      <div className="output-overview-title">概览</div>
-      <div className="output-product-block">
-        <button
-          type="button"
-          className="output-product-title"
-          aria-expanded={isOpen}
-          onClick={onToggle}
-        >
-          <span>产物</span>
+    <section className="panel-block collapsible-panel-block">
+      <button type="button" className="panel-collapse-title" aria-expanded={isOpen} onClick={onToggle}>
+        <span>{title}</span>
+        <span className="panel-collapse-meta">
+          {meta ? <small>{meta}</small> : null}
           <span className="output-product-chevron" aria-hidden="true">
             ▾
           </span>
-        </button>
-        <div hidden={!isOpen}>
-          {artifacts.length ? (
-            <div className="output-product-list">
-              {artifacts.map((artifact) => (
-                <div className="output-product-item" key={artifact.id} title={artifact.title}>
-                  {artifact.title}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="output-product-empty">暂无内容</div>
-          )}
-        </div>
-      </div>
+        </span>
+      </button>
+      {isOpen ? <div className="panel-collapse-body">{children}</div> : null}
     </section>
   );
 }
@@ -363,15 +355,7 @@ function formatArtifactTimestamp(value: string) {
   )}${pad(date.getSeconds())}`;
 }
 
-function ArtifactSection({
-  artifacts,
-  activeArtifact,
-  onSelect
-}: {
-  artifacts: GeneratedArtifact[];
-  activeArtifact: GeneratedArtifact | null;
-  onSelect: (artifactId: string) => void;
-}) {
+function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
   const [openError, setOpenError] = useState('');
 
   async function openWithLocalApp(artifact: GeneratedArtifact) {
@@ -387,57 +371,36 @@ function ArtifactSection({
   }
 
   return (
-    <section className="panel-block artifact-panel-block">
-      <div className="panel-title">文档 / HTML 产出</div>
+    <div className="artifact-panel-block">
       {artifacts.length ? (
         <>
           <div className="artifact-list">
             {artifacts.map((artifact) => (
-              <button
-                type="button"
-                className={`artifact-item ${artifact.id === activeArtifact?.id ? 'selected' : ''}`}
+              <div
+                className="artifact-item"
                 key={artifact.id}
-                onClick={() => onSelect(artifact.id)}
                 onDoubleClick={() => void openWithLocalApp(artifact)}
                 title="双击保存为本机文件并打开"
               >
-                <strong>{artifact.title}</strong>
-                <span>{artifact.type.toUpperCase()} · {new Date(artifact.createdAt).toLocaleTimeString()}</span>
-              </button>
+                <span className="artifact-item-copy">
+                  <strong>{artifact.title}</strong>
+                  <span>{artifactTypeLabel(artifact.type)} · {new Date(artifact.createdAt).toLocaleTimeString()}</span>
+                </span>
+                <button type="button" className="artifact-open-button" onClick={() => void openWithLocalApp(artifact)}>
+                  打开
+                </button>
+              </div>
             ))}
           </div>
           {openError ? <div className="artifact-open-error">{openError}</div> : null}
-          {activeArtifact ? <ArtifactPreview artifact={activeArtifact} onOpen={() => void openWithLocalApp(activeArtifact)} /> : null}
         </>
       ) : (
         <div className="empty-artifact-note">当前上下文还没有文档产出。</div>
       )}
-    </section>
+    </div>
   );
 }
 
-function ArtifactPreview({ artifact, onOpen }: { artifact: GeneratedArtifact; onOpen: () => void }) {
-  if (artifact.type === 'html') {
-    return (
-      <div className="artifact-preview" onDoubleClick={onOpen} title="双击保存并用默认浏览器运行">
-        <div className="artifact-preview-head">
-          <strong>{artifact.title}</strong>
-          <span>HTML 预览 · 双击运行</span>
-        </div>
-        <iframe title={artifact.title} sandbox="" srcDoc={artifact.content} />
-      </div>
-    );
-  }
-
-  return (
-    <div className="artifact-preview" onDoubleClick={onOpen} title="双击保存并用默认软件打开">
-      <div className="artifact-preview-head">
-        <strong>{artifact.title}</strong>
-        <span>{artifact.type === 'markdown' ? 'Markdown 文档' : '文本产出'} · 双击打开</span>
-      </div>
-      <div className="markdown-body artifact-markdown">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{artifact.content}</ReactMarkdown>
-      </div>
-    </div>
-  );
+function artifactTypeLabel(type: GeneratedArtifact['type']) {
+  return type === 'html' ? 'HTML' : type === 'markdown' ? 'Markdown' : '文本';
 }
