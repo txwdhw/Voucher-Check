@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CheckReport, EngineProgress, FileInfo, WorkspaceFolder } from '../types/api';
+import type { CheckReport, EngineProgress, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
 
 export type MessageRole = 'assistant' | 'user' | 'system';
 export type ClientStatus = 'ready' | 'review' | 'clean';
@@ -93,6 +93,7 @@ interface ChatState {
   addMessage: (message: ChatMessage) => void;
   setProgress: (progress: EngineProgress | null) => void;
   setReport: (report: CheckReport) => void;
+  updateFindingStatus: (findingId: string, status: FindingStatus, note?: string) => void;
   setRunning: (isRunning: boolean) => void;
 }
 
@@ -506,6 +507,76 @@ export const useChatStore = create<ChatState>()(
                   }
                 : client
             )
+          };
+        }),
+
+      updateFindingStatus: (findingId, status, note) =>
+        set((state) => {
+          const updatedAt = new Date().toISOString();
+          const updateReport = (report: CheckReport | null): CheckReport | null => {
+            if (!report) {
+              return report;
+            }
+            return {
+              ...report,
+              findings: report.findings.map((finding) =>
+                finding.finding_id === findingId
+                  ? {
+                      ...finding,
+                      status,
+                      handling_note: note?.trim() || finding.handling_note,
+                      handled_at: updatedAt
+                    }
+                  : finding
+              )
+            };
+          };
+          const updateMessages = (messages: ChatMessage[]) =>
+            messages.map((message) =>
+              message.report
+                ? {
+                    ...message,
+                    report: updateReport(message.report) ?? message.report
+                  }
+                : message
+            );
+
+          if (!state.activeClientId) {
+            const conversation =
+              state.generalConversations.find((item) => item.id === state.activeGeneralConversationId) ??
+              state.generalConversations[0];
+            if (!conversation) {
+              return { activeReport: updateReport(state.activeReport) };
+            }
+            const messages = updateMessages(conversation.messages);
+            const updatedConversation: GeneralConversation = {
+              ...conversation,
+              messages,
+              updatedAt
+            };
+            const others = state.generalConversations.filter((item) => item.id !== conversation.id);
+            return {
+              activeReport: updateReport(state.activeReport),
+              messages,
+              generalMessages: messages,
+              generalConversations: [updatedConversation, ...others]
+            };
+          }
+
+          const data = getActiveWorkspaceData(state);
+          const messages = updateMessages(data.messages);
+          return {
+            activeReport: updateReport(state.activeReport),
+            messages,
+            workspaceData: {
+              ...state.workspaceData,
+              [state.activeClientId]: {
+                ...data,
+                activeReport: updateReport(data.activeReport),
+                messages
+              }
+            },
+            clients: touchActiveClient(state.clients, state.activeClientId)
           };
         }),
 

@@ -53,6 +53,8 @@ export interface Finding {
   calculation: string;
   recommendation: string;
   requires_human_review: boolean;
+  handling_note?: string;
+  handled_at?: string;
 }
 
 export interface ImportError {

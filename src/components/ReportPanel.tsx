@@ -1,9 +1,10 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import type { FormEvent } from 'react';
 import { useMemo, useState } from 'react';
 import { useArtifactStore } from '../stores/artifact-store';
 import { useChatStore } from '../stores/chat-store';
-import type { GeneratedArtifact, Severity } from '../types/api';
+import type { ExemptionAddParams, Finding, FindingStatus, GeneratedArtifact, Severity } from '../types/api';
 
 const severityLabels: Record<Severity, string> = {
   HIGH: '高',
@@ -80,9 +81,14 @@ function OutputOverview({ artifacts }: { artifacts: GeneratedArtifact[] }) {
 
 function VoucherReportSection() {
   const report = useChatStore((state) => state.activeReport);
+  const updateFindingStatus = useChatStore((state) => state.updateFindingStatus);
   if (!report) {
     return null;
   }
+
+  const handledCount = report.findings.filter((finding) =>
+    ['confirmed', 'ignored', 'waived'].includes(finding.status)
+  ).length;
 
   return (
     <section className="panel-block">
@@ -116,17 +122,24 @@ function VoucherReportSection() {
       ) : null}
 
       <div className="finding-list">
-        <div className="panel-title">证据链问题</div>
+        <div className="panel-title finding-list-title">
+          <span>证据链问题</span>
+          {report.findings.length ? (
+            <small>
+              已处理 {handledCount}/{report.findings.length}
+            </small>
+          ) : null}
+        </div>
         {report.findings.length ? (
           report.findings.map((finding) => (
-            <article className="finding-card" key={finding.finding_id}>
-              <div className="finding-head">
-                <span className={`severity-pill ${finding.severity.toLowerCase()}`}>{finding.severity}</span>
-                <strong>{finding.rule_name}</strong>
-              </div>
-              <p>{finding.calculation}</p>
-              <small>{finding.recommendation}</small>
-            </article>
+            <FindingCard
+              finding={finding}
+              key={finding.finding_id}
+              reportIndustry={report.industry}
+              reportTaxpayerType={report.taxpayer_type}
+              reportAccountingStandard={report.accounting_standard}
+              onUpdateStatus={updateFindingStatus}
+            />
           ))
         ) : (
           <div className="clean-report">
@@ -137,6 +150,170 @@ function VoucherReportSection() {
       </div>
     </section>
   );
+}
+
+function FindingCard({
+  finding,
+  reportIndustry,
+  reportTaxpayerType,
+  reportAccountingStandard,
+  onUpdateStatus
+}: {
+  finding: Finding;
+  reportIndustry?: string;
+  reportTaxpayerType?: string;
+  reportAccountingStandard?: string;
+  onUpdateStatus: (findingId: string, status: FindingStatus, note?: string) => void;
+}) {
+  const [isEvidenceOpen, setIsEvidenceOpen] = useState(false);
+  const [isWaiverOpen, setIsWaiverOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [operator, setOperator] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handled = ['confirmed', 'ignored', 'waived'].includes(finding.status);
+
+  function mark(status: FindingStatus, note: string) {
+    onUpdateStatus(finding.finding_id, status, note);
+  }
+
+  async function createWaiver(event: FormEvent) {
+    event.preventDefault();
+    const cleanReason = reason.trim();
+    if (!cleanReason) {
+      setError('需要填写豁免原因。');
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      const params: ExemptionAddParams = {
+        ruleId: finding.rule_id,
+        level: 'finding',
+        status: 'trial',
+        reason: cleanReason,
+        operator: operator.trim() || 'local',
+        scope: {
+          ...(reportIndustry ? { industry: reportIndustry } : {}),
+          ...(reportTaxpayerType ? { taxpayer_type: reportTaxpayerType } : {}),
+          ...(reportAccountingStandard ? { accounting_standard: reportAccountingStandard } : {})
+        },
+        findingPattern: {
+          finding_id: finding.finding_id,
+          ...(finding.voucher_no ? { voucher_no: finding.voucher_no } : {}),
+          ...(finding.account_name ? { account_name: finding.account_name } : {})
+        }
+      };
+      await window.voucherAI.exemptionAdd(params);
+      onUpdateStatus(finding.finding_id, 'waived', cleanReason);
+      setIsWaiverOpen(false);
+    } catch (err) {
+      setError((err as Error).message || '创建豁免失败。');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <article className={`finding-card finding-status-${finding.status}`} key={finding.finding_id}>
+      <div className="finding-head">
+        <span className={`severity-pill ${finding.severity.toLowerCase()}`}>{finding.severity}</span>
+        <div className="finding-title-block">
+          <strong>{finding.title || finding.rule_name}</strong>
+          <span>
+            <code>{finding.rule_id}</code>
+            {finding.voucher_no ? ` · 凭证 ${finding.voucher_no}` : ''}
+            {finding.amount ? ` · ${finding.amount.toLocaleString()}` : ''}
+          </span>
+        </div>
+        <span className={`finding-status-badge status-${finding.status}`}>{findingStatusLabel(finding.status)}</span>
+      </div>
+      <p>{finding.calculation}</p>
+      <small>{finding.recommendation}</small>
+      {finding.handling_note ? (
+        <div className="finding-handling-note">
+          <strong>{findingStatusLabel(finding.status)}</strong>
+          <span>{finding.handling_note}</span>
+        </div>
+      ) : null}
+      <div className="finding-actions">
+        <button
+          type="button"
+          className="finding-action-button"
+          disabled={finding.status === 'confirmed'}
+          onClick={() => mark('confirmed', '已人工确认需要处理')}
+        >
+          确认
+        </button>
+        <button
+          type="button"
+          className="finding-action-button"
+          disabled={finding.status === 'ignored'}
+          onClick={() => mark('ignored', '本次检查人工忽略')}
+        >
+          忽略
+        </button>
+        <button
+          type="button"
+          className="finding-action-button"
+          aria-expanded={isWaiverOpen}
+          onClick={() => setIsWaiverOpen((open) => !open)}
+        >
+          试运行豁免
+        </button>
+        <button
+          type="button"
+          className="finding-action-button subtle"
+          aria-expanded={isEvidenceOpen}
+          onClick={() => setIsEvidenceOpen((open) => !open)}
+        >
+          {isEvidenceOpen ? '收起证据' : '查看证据'}
+        </button>
+      </div>
+      {handled && finding.handled_at ? (
+        <div className="finding-handled-at">处理时间 {new Date(finding.handled_at).toLocaleString()}</div>
+      ) : null}
+      {isEvidenceOpen ? (
+        <div className="finding-evidence">
+          {finding.evidence.map((item, index) => (
+            <div key={`${finding.finding_id}-evidence-${index}`}>{item}</div>
+          ))}
+        </div>
+      ) : null}
+      {isWaiverOpen ? (
+        <form className="finding-waiver-form" onSubmit={(event) => void createWaiver(event)}>
+          {error ? <div className="finding-action-error">{error}</div> : null}
+          <label>
+            豁免原因
+            <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} required />
+          </label>
+          <label>
+            操作人
+            <input value={operator} onChange={(event) => setOperator(event.target.value)} placeholder="默认 local" />
+          </label>
+          <div className="finding-waiver-actions">
+            <button type="submit" className="primary-button" disabled={submitting}>
+              {submitting ? '提交中…' : '创建试运行豁免'}
+            </button>
+            <button type="button" className="link-button" onClick={() => setIsWaiverOpen(false)}>
+              取消
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </article>
+  );
+}
+
+function findingStatusLabel(status: FindingStatus) {
+  return {
+    open: '待处理',
+    review_required: '需复核',
+    confirmed: '已确认',
+    ignored: '已忽略',
+    waived: '已豁免'
+  }[status] ?? status;
 }
 
 function ArtifactSection({

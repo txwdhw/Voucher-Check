@@ -1817,15 +1817,193 @@ select,
   padding: 10px;
 }
 
+.finding-card.finding-status-confirmed {
+  border-color: #b9d7ca;
+  background: #f6fbf8;
+}
+
+.finding-card.finding-status-ignored,
+.finding-card.finding-status-waived {
+  background: #f6f7f5;
+  opacity: 0.92;
+}
+
 .finding-card p,
 .finding-card small {
   line-height: 1.5;
 }
 
-.finding-head {
+.finding-card p {
+  margin: 8px 0 5px;
+}
+
+.finding-list-title {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.finding-list-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.finding-head {
+  display: flex;
+  align-items: flex-start;
   gap: 7px;
+}
+
+.finding-title-block {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.finding-title-block strong {
+  line-height: 1.35;
+}
+
+.finding-title-block span,
+.finding-handled-at {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.finding-title-block code {
+  color: var(--green);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+}
+
+.finding-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  min-height: 24px;
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.finding-status-badge.status-confirmed {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.finding-status-badge.status-ignored,
+.finding-status-badge.status-waived {
+  background: #ecefed;
+  color: #5f6b66;
+}
+
+.finding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.finding-action-button {
+  min-height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  color: var(--ink);
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.finding-action-button:hover:not(:disabled) {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.finding-action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.finding-action-button.subtle {
+  color: var(--muted);
+}
+
+.finding-handling-note,
+.finding-evidence,
+.finding-waiver-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  padding: 8px 9px;
+}
+
+.finding-handling-note strong {
+  color: var(--green);
+  font-size: 12px;
+}
+
+.finding-handling-note span,
+.finding-evidence {
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.finding-evidence {
+  background: #f7f8f6;
+}
+
+.finding-waiver-form label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.finding-waiver-form textarea,
+.finding-waiver-form input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  color: var(--ink);
+  padding: 7px 8px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.finding-waiver-form textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+
+.finding-waiver-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.finding-action-error {
+  border: 1px solid #efc3be;
+  border-radius: 8px;
+  background: #fff5f3;
+  color: var(--red);
+  padding: 7px 8px;
+  font-size: 12px;
 }
 
 .severity-pill {
