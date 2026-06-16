@@ -1,12 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, McpServerConfig, ModelConfig } from '../types/api';
 import { useChatStore } from '../stores/chat-store';
+import { ExemptionCenter } from './ExemptionCenter';
+import { RuleManager } from './RuleManager';
+import { BatchRunner } from './BatchRunner';
 
 interface SettingsPanelProps {
   onClose: () => void;
 }
 
-type SettingsTab = 'model' | 'mcp';
+type SettingsTab = 'model' | 'mcp' | 'exemption' | 'rules' | 'batch';
+
+const settingsTabs: Array<{ id: SettingsTab; label: string; description: string }> = [
+  { id: 'model', label: '模型配置', description: 'AI 服务商、模型名、API Key' },
+  { id: 'mcp', label: 'MCP 工具', description: '外部工具服务与鉴权' },
+  { id: 'exemption', label: '豁免中心', description: '试运行、转正、撤销' },
+  { id: 'rules', label: '规则管理', description: '规则启停、等级、阈值' },
+  { id: 'batch', label: '批量跑账套', description: '多账套任务队列' }
+];
 
 const emptyModel: ModelConfig = {
   id: 'deepseek-v4-pro',
@@ -167,154 +178,159 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           </button>
         </header>
 
-        <div className="settings-tabs" role="tablist" aria-label="设置分类">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'model'}
-            className={activeTab === 'model' ? 'active' : ''}
-            onClick={() => setActiveTab('model')}
-          >
-            模型
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'mcp'}
-            className={activeTab === 'mcp' ? 'active' : ''}
-            onClick={() => setActiveTab('mcp')}
-          >
-            MCP 工具
-          </button>
-        </div>
+        <div className="settings-layout">
+          <nav className="settings-side-tabs" role="tablist" aria-label="设置分类">
+            {settingsTabs.map((tab) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={activeTab === tab.id ? 'active' : ''}
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <strong>{tab.label}</strong>
+                <span>{tab.description}</span>
+              </button>
+            ))}
+          </nav>
 
-        {activeTab === 'model' ? (
-          <div className="settings-section settings-tab-panel" role="tabpanel">
-            <h3>AI 模型</h3>
-            <div className="model-config-grid">
-              <div className="model-list">
-                {settings?.models.map((model) => (
-                  <button
-                    type="button"
-                    className={`model-list-item ${model.id === selectedModelId ? 'selected' : ''}`}
-                    key={model.id}
-                    onClick={() => selectModel(model)}
-                  >
-                    <strong>{model.provider}</strong>
-                    <span>{model.model}</span>
-                    <small>{model.apiKeyMasked || '未配置 Key'}</small>
-                  </button>
-                ))}
-              </div>
-
-              <div className="model-config-form">
-                <div className="model-config-head">
-                  <div>
-                    <strong>{selectedModel.provider}</strong>
-                    <span>{selectedModel.id === activeModelId ? '当前使用中' : '保存后切换为当前模型'}</span>
+          <div className="settings-content" role="tabpanel">
+            {activeTab === 'model' ? (
+              <div className="settings-section settings-tab-panel">
+                <h3>AI 模型</h3>
+                <div className="model-config-grid">
+                  <div className="model-list">
+                    {settings?.models.map((model) => (
+                      <button
+                        type="button"
+                        className={`model-list-item ${model.id === selectedModelId ? 'selected' : ''}`}
+                        key={model.id}
+                        onClick={() => selectModel(model)}
+                      >
+                        <strong>{model.provider}</strong>
+                        <span>{model.model}</span>
+                        <small>{model.apiKeyMasked || '未配置 Key'}</small>
+                      </button>
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    className={selectedModel.id === activeModelId ? 'model-active-button' : ''}
-                    onClick={() => setActiveModelId(selectedModel.id)}
-                  >
-                    {selectedModel.id === activeModelId ? '使用中' : '仅切换'}
-                  </button>
-                </div>
 
-                <label>
-                  <span>服务商名称</span>
-                  <input value={provider} onChange={(event) => setProvider(event.target.value)} />
-                </label>
-                <label>
-                  <span>Base URL</span>
-                  <input value={baseUrl} placeholder="https://api.deepseek.com" onChange={(event) => setBaseUrl(event.target.value)} />
-                </label>
-                <label>
-                  <span>模型名称</span>
-                  <input value={modelName} placeholder="deepseek-v4-pro" onChange={(event) => setModelName(event.target.value)} />
-                </label>
-                <label>
-                  <span>API Key</span>
-                  <input
-                    value={apiKey}
-                    type="password"
-                    placeholder={selectedModel.apiKeyMasked ? `已保存：${selectedModel.apiKeyMasked}` : '粘贴 API Key'}
-                    onChange={(event) => setApiKey(event.target.value)}
-                  />
-                </label>
+                  <div className="model-config-form">
+                    <div className="model-config-head">
+                      <div>
+                        <strong>{selectedModel.provider}</strong>
+                        <span>{selectedModel.id === activeModelId ? '当前使用中' : '保存后切换为当前模型'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={selectedModel.id === activeModelId ? 'model-active-button' : ''}
+                        onClick={() => setActiveModelId(selectedModel.id)}
+                      >
+                        {selectedModel.id === activeModelId ? '使用中' : '仅切换'}
+                      </button>
+                    </div>
 
-                <div className="settings-save-row">
-                  <span>
-                    {saveState === 'saved'
-                      ? '已保存并切换为当前模型。'
-                      : saveState === 'error'
-                        ? errorMessage
-                        : '保存后会用于后续 AI 问答和任务路由。'}
-                  </span>
-                  <button type="button" className="primary-button" disabled={saveState === 'saving'} onClick={() => void saveModelConfig()}>
-                    {saveState === 'saving' ? '保存中' : '保存模型配置'}
-                  </button>
+                    <label>
+                      <span>服务商名称</span>
+                      <input value={provider} onChange={(event) => setProvider(event.target.value)} />
+                    </label>
+                    <label>
+                      <span>Base URL</span>
+                      <input value={baseUrl} placeholder="https://api.deepseek.com" onChange={(event) => setBaseUrl(event.target.value)} />
+                    </label>
+                    <label>
+                      <span>模型名称</span>
+                      <input value={modelName} placeholder="deepseek-v4-pro" onChange={(event) => setModelName(event.target.value)} />
+                    </label>
+                    <label>
+                      <span>API Key</span>
+                      <input
+                        value={apiKey}
+                        type="password"
+                        placeholder={selectedModel.apiKeyMasked ? `已保存：${selectedModel.apiKeyMasked}` : '粘贴 API Key'}
+                        onChange={(event) => setApiKey(event.target.value)}
+                      />
+                    </label>
+
+                    <div className="settings-save-row">
+                      <span>
+                        {saveState === 'saved'
+                          ? '已保存并切换为当前模型。'
+                          : saveState === 'error'
+                            ? errorMessage
+                            : '保存后会用于后续 AI 问答和任务路由。'}
+                      </span>
+                      <button type="button" className="primary-button" disabled={saveState === 'saving'} onClick={() => void saveModelConfig()}>
+                        {saveState === 'saving' ? '保存中' : '保存模型配置'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : null}
+
+            {activeTab === 'mcp' ? (
+              <div className="settings-section settings-tab-panel">
+                <h3>工具 / MCP 服务</h3>
+                <div className="model-config-form mcp-config-form">
+                  <div className="model-config-head">
+                    <div>
+                      <strong>天气 MCP</strong>
+                      <span>{weatherMcp.enabled && weatherMcp.url ? '天气查询会优先调用远程 MCP' : '未启用时使用内置天气源降级'}</span>
+                    </div>
+                    <label className="inline-toggle">
+                      <input type="checkbox" checked={mcpEnabled} onChange={(event) => setMcpEnabled(event.target.checked)} />
+                      <span>启用</span>
+                    </label>
+                  </div>
+
+                  <label>
+                    <span>服务名称</span>
+                    <input value={mcpName} placeholder="天气 MCP" onChange={(event) => setMcpName(event.target.value)} />
+                  </label>
+                  <label>
+                    <span>远程 MCP URL</span>
+                    <input value={mcpUrl} placeholder="https://example.com/mcp" onChange={(event) => setMcpUrl(event.target.value)} />
+                  </label>
+                  <label>
+                    <span>工具名</span>
+                    <input value={mcpToolName} placeholder="get_weather" onChange={(event) => setMcpToolName(event.target.value)} />
+                  </label>
+                  <label>
+                    <span>鉴权 Token</span>
+                    <input
+                      value={mcpToken}
+                      type="password"
+                      placeholder={weatherMcp.authTokenMasked ? `已保存：${weatherMcp.authTokenMasked}` : '可选，Bearer Token'}
+                      onChange={(event) => setMcpToken(event.target.value)}
+                    />
+                  </label>
+
+                  <div className="settings-save-row">
+                    <span>
+                      {mcpSaveState === 'saved'
+                        ? '天气 MCP 配置已保存。'
+                        : mcpSaveState === 'error'
+                          ? mcpErrorMessage
+                          : '远程 MCP 不可用时会自动切换到内置天气源。'}
+                    </span>
+                    <button type="button" className="primary-button" disabled={mcpSaveState === 'saving'} onClick={() => void saveWeatherMcpConfig()}>
+                      {mcpSaveState === 'saving' ? '保存中' : '保存 MCP 配置'}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="settings-boundary-note">
+                  模型 Key 和 MCP Token 只保存在本机应用数据目录。天气、搜索等实时问题会优先走工具能力，不让模型凭记忆编造。
+                </p>
+              </div>
+            ) : null}
+
+            {activeTab === 'exemption' ? <ExemptionCenter /> : null}
+            {activeTab === 'rules' ? <RuleManager /> : null}
+            {activeTab === 'batch' ? <BatchRunner /> : null}
           </div>
-        ) : (
-          <div className="settings-section settings-tab-panel" role="tabpanel">
-            <h3>工具 / MCP 服务</h3>
-            <div className="model-config-form mcp-config-form">
-              <div className="model-config-head">
-                <div>
-                  <strong>天气 MCP</strong>
-                  <span>{weatherMcp.enabled && weatherMcp.url ? '天气查询会优先调用远程 MCP' : '未启用时使用内置天气源降级'}</span>
-                </div>
-                <label className="inline-toggle">
-                  <input type="checkbox" checked={mcpEnabled} onChange={(event) => setMcpEnabled(event.target.checked)} />
-                  <span>启用</span>
-                </label>
-              </div>
-
-              <label>
-                <span>服务名称</span>
-                <input value={mcpName} placeholder="天气 MCP" onChange={(event) => setMcpName(event.target.value)} />
-              </label>
-              <label>
-                <span>远程 MCP URL</span>
-                <input value={mcpUrl} placeholder="https://example.com/mcp" onChange={(event) => setMcpUrl(event.target.value)} />
-              </label>
-              <label>
-                <span>工具名</span>
-                <input value={mcpToolName} placeholder="get_weather" onChange={(event) => setMcpToolName(event.target.value)} />
-              </label>
-              <label>
-                <span>鉴权 Token</span>
-                <input
-                  value={mcpToken}
-                  type="password"
-                  placeholder={weatherMcp.authTokenMasked ? `已保存：${weatherMcp.authTokenMasked}` : '可选，Bearer Token'}
-                  onChange={(event) => setMcpToken(event.target.value)}
-                />
-              </label>
-
-              <div className="settings-save-row">
-                <span>
-                  {mcpSaveState === 'saved'
-                    ? '天气 MCP 配置已保存。'
-                    : mcpSaveState === 'error'
-                      ? mcpErrorMessage
-                      : '远程 MCP 不可用时会自动切换到内置天气源。'}
-                </span>
-                <button type="button" className="primary-button" disabled={mcpSaveState === 'saving'} onClick={() => void saveWeatherMcpConfig()}>
-                  {mcpSaveState === 'saving' ? '保存中' : '保存 MCP 配置'}
-                </button>
-              </div>
-            </div>
-
-            <p className="settings-boundary-note">
-              模型 Key 和 MCP Token 只保存在本机应用数据目录。天气、搜索等实时问题会优先走工具能力，不让模型凭记忆编造。
-            </p>
-          </div>
-        )}
+        </div>
       </section>
     </div>
   );

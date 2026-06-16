@@ -30,23 +30,13 @@ const accountingStandards: Array<{ id: AccountingStandard; label: string }> = [
 ];
 
 interface WorkspaceSidebarProps {
-  activeView: 'chat' | 'exemption' | 'rule' | 'batch';
   onOpenSettings: () => void;
   onToggle: () => void;
-  onOpenExemption: () => void;
-  onOpenRuleManager: () => void;
-  onOpenBatchRunner: () => void;
-  onBackToChat: () => void;
 }
 
 export function WorkspaceSidebar({
-  activeView,
   onOpenSettings,
-  onToggle,
-  onOpenExemption,
-  onOpenRuleManager,
-  onOpenBatchRunner,
-  onBackToChat
+  onToggle
 }: WorkspaceSidebarProps) {
   const {
     clients,
@@ -685,39 +675,9 @@ export function WorkspaceSidebar({
       ) : null}
 
       <div className="sidebar-footer">
-        <nav className="sidebar-management-entries">
-          <button
-            className={`management-entry ${activeView === 'exemption' ? 'active' : ''}`}
-            title="豁免中心"
-            onClick={onOpenExemption}
-          >
-            <IconShield />
-            <span>豁免中心</span>
-          </button>
-          <button
-            className={`management-entry ${activeView === 'rule' ? 'active' : ''}`}
-            title="规则管理"
-            onClick={onOpenRuleManager}
-          >
-            <IconSliders />
-            <span>规则管理</span>
-          </button>
-          <button
-            className={`management-entry ${activeView === 'batch' ? 'active' : ''}`}
-            title="批量跑账套"
-            onClick={onOpenBatchRunner}
-          >
-            <IconBatch />
-            <span>批量跑账套</span>
-          </button>
-        </nav>
-        <button className="settings-entry" title="返回对话" onClick={onBackToChat}>
-          <IconBack />
-          <span>返回对话</span>
-        </button>
         <button className="settings-entry" title="设置" onClick={onOpenSettings}>
           <IconSliders />
-          <span>设置</span>
+          <span>系统设置</span>
         </button>
       </div>
     </aside>
@@ -858,37 +818,12 @@ function IconTrash() {
   );
 }
 
-function IconShield() {
-  return (
-    <MenuIcon>
-      <path d="M12 3.8l7 2.7v5.2c0 4.3-2.7 7.2-7 8.5-4.3-1.3-7-4.2-7-8.5V6.5z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
-      <path d="M8.8 12.1l2.1 2.1 4.5-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
-    </MenuIcon>
-  );
-}
-
 function IconSliders() {
   return (
     <MenuIcon>
       <path d="M5 7h14M5 17h14M8.5 5v4M15.5 15v4" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
       <circle cx="8.5" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
       <circle cx="15.5" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-    </MenuIcon>
-  );
-}
-
-function IconBatch() {
-  return (
-    <MenuIcon>
-      <path d="M7 7.5l5-3 5 3-5 3zM7 12l5-3 5 3-5 3zM7 16.5l5-3 5 3-5 3z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
-    </MenuIcon>
-  );
-}
-
-function IconBack() {
-  return (
-    <MenuIcon>
-      <path d="M11 6l-6 6 6 6M5.8 12H19" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
     </MenuIcon>
   );
 }

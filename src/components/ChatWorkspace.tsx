@@ -4,19 +4,13 @@ import { MessageList } from './MessageList';
 import { ReportPanel } from './ReportPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
-import { ExemptionCenter } from './ExemptionCenter';
-import { RuleManager } from './RuleManager';
-import { BatchRunner } from './BatchRunner';
 import { useChatStore } from '../stores/chat-store';
 import { useArtifactStore } from '../stores/artifact-store';
-
-type CenterView = 'chat' | 'exemption' | 'rule' | 'batch';
 
 export function ChatWorkspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [centerView, setCenterView] = useState<CenterView>('chat');
   const lastArtifactCreatedAt = useArtifactStore((state) => state.lastCreatedAt);
   const {
     clients,
@@ -52,13 +46,8 @@ export function ChatWorkspace() {
     <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       {!sidebarCollapsed ? (
         <WorkspaceSidebar
-          activeView={centerView}
           onOpenSettings={() => setSettingsOpen(true)}
           onToggle={() => setSidebarCollapsed(true)}
-          onOpenExemption={() => setCenterView('exemption')}
-          onOpenRuleManager={() => setCenterView('rule')}
-          onOpenBatchRunner={() => setCenterView('batch')}
-          onBackToChat={() => setCenterView('chat')}
         />
       ) : null}
 
@@ -74,57 +63,34 @@ export function ChatWorkspace() {
                 </svg>
               </button>
             ) : null}
-            {centerView === 'chat' && workspaceTitle ? <h1>{workspaceTitle}</h1> : null}
-            {centerView === 'exemption' ? <h1>豁免中心</h1> : null}
-            {centerView === 'rule' ? <h1>规则管理</h1> : null}
-            {centerView === 'batch' ? <h1>批量跑账套</h1> : null}
+            {workspaceTitle ? <h1>{workspaceTitle}</h1> : null}
           </div>
 
           <div className="workspace-utility">
-            {centerView === 'chat' ? (
-              <button
-                className={`icon-button workspace-toggle-button ${reportOpen ? 'active' : ''}`}
-                title={reportOpen ? '隐藏产出面板' : '显示产出面板'}
-                onClick={() => setReportOpen((value) => !value)}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
-                  <path d="M14 5v14" stroke="currentColor" strokeWidth="2" />
-                </svg>
-              </button>
-            ) : (
-              <button className="workspace-back-button" title="返回对话" onClick={() => setCenterView('chat')}>
-                返回对话
-              </button>
-            )}
+            <button
+              className={`icon-button workspace-toggle-button ${reportOpen ? 'active' : ''}`}
+              title={reportOpen ? '隐藏产出面板' : '显示产出面板'}
+              onClick={() => setReportOpen((value) => !value)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
+                <path d="M14 5v14" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            </button>
           </div>
         </header>
 
-        {centerView === 'chat' ? (
-          <section className={`client-board ${reportOpen ? 'with-report' : ''}`}>
-            <section className="ledger-panel">
-              <div className="assistant-thread">
-                <MessageList />
-              </div>
+        <section className={`client-board ${reportOpen ? 'with-report' : ''}`}>
+          <section className="ledger-panel">
+            <div className="assistant-thread">
+              <MessageList />
+            </div>
 
-              <InputBar />
-            </section>
+            <InputBar />
           </section>
-        ) : null}
+        </section>
 
-        {centerView === 'exemption' ? (
-          <section className="management-panel"><ExemptionCenter /></section>
-        ) : null}
-
-        {centerView === 'rule' ? (
-          <section className="management-panel"><RuleManager /></section>
-        ) : null}
-
-        {centerView === 'batch' ? (
-          <section className="management-panel"><BatchRunner /></section>
-        ) : null}
-
-        {reportOpen && centerView === 'chat' ? <ReportPanel /> : null}
+        {reportOpen ? <ReportPanel /> : null}
       </main>
 
       {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
