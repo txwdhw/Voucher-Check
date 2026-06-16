@@ -1,0 +1,388 @@
+# 5 行业 × 2 纳税人类型 = 10 套配置组合
+#
+# 每个组合定义：
+# - id                  唯一 ID
+# - industry            行业编码
+# - taxpayer_type       纳税人类型编码
+# - name_zh             中文名称
+# - enabled_rule_ids    该组合启用的规则 ID 列表
+# - severity_overrides  严重等级覆盖（按 rule_id）
+# - l3_enabled          是否启用 L3 推理规则
+# - description         描述
+
+combinations:
+  # ============================================================
+  # 制造业 × 一般纳税人
+  # ============================================================
+  - id: MFG-G
+    industry: manufacturing
+    taxpayer_type: general_vat
+    name_zh: 制造业-一般纳税人
+    description: 一般纳税人制造业，含来料加工与一般工贸
+    enabled_rule_ids:
+      # L1 全量
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      # L2 税务（一般纳税人通用）
+      - L2-TAX-G-001
+      - L2-TAX-G-002
+      - L2-TAX-G-003
+      - L2-TAX-G-004
+      - L2-TAX-G-005
+      - L2-TAX-G-008
+      - L2-TAX-G-010
+      # L2 行业（制造业）
+      - L2-IND-MFG-001
+      - L2-IND-MFG-002
+      - L2-IND-MFG-003
+      - L2-IND-MFG-004
+      - L2-IND-MFG-005
+      - L2-IND-MFG-G-006
+      - L2-IND-MFG-G-007
+      # L3
+      - L3-001
+    severity_overrides:
+      L1-001: LOW  # 制造业补凭证常见
+      L1-002: LOW
+      L1-005: LOW
+      L1-006: MEDIUM
+    l3_enabled: true
+
+  # ============================================================
+  # 制造业 × 小规模纳税人
+  # ============================================================
+  - id: MFG-S
+    industry: manufacturing
+    taxpayer_type: small_scale_vat
+    name_zh: 制造业-小规模纳税人
+    description: 小规模制造业，含来料加工
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-S-001
+      - L2-TAX-S-002
+      - L2-TAX-S-003
+      - L2-TAX-S-005
+      - L2-TAX-S-006
+      - L2-IND-MFG-001
+      - L2-IND-MFG-002
+      - L2-IND-MFG-003
+      - L2-IND-MFG-004
+      - L2-IND-MFG-005
+      - L2-IND-MFG-S-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+    l3_enabled: true
+
+  # ============================================================
+  # 零售业 × 一般纳税人
+  # ============================================================
+  - id: RTL-G
+    industry: retail
+    taxpayer_type: general_vat
+    name_zh: 零售业-一般纳税人
+    description: 一般纳税人零售业，含超市、百货、电商
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-G-001
+      - L2-TAX-G-002
+      - L2-TAX-G-003
+      - L2-TAX-G-004
+      - L2-TAX-G-005
+      - L2-TAX-G-008
+      - L2-TAX-G-010
+      - L2-IND-RTL-001
+      - L2-IND-RTL-002
+      - L2-IND-RTL-003
+      - L2-IND-RTL-004
+      - L2-IND-RTL-005
+      - L2-IND-RTL-G-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+      L1-006: MEDIUM
+    l3_enabled: true
+
+  # ============================================================
+  # 零售业 × 小规模纳税人
+  # ============================================================
+  - id: RTL-S
+    industry: retail
+    taxpayer_type: small_scale_vat
+    name_zh: 零售业-小规模纳税人
+    description: 小规模零售业
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-S-001
+      - L2-TAX-S-002
+      - L2-TAX-S-003
+      - L2-TAX-S-004
+      - L2-TAX-S-005
+      - L2-TAX-S-006
+      - L2-TAX-S-008
+      - L2-IND-RTL-001
+      - L2-IND-RTL-004
+      - L2-IND-RTL-005
+      - L2-IND-RTL-S-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+    l3_enabled: true
+
+  # ============================================================
+  # 服务业 × 一般纳税人
+  # ============================================================
+  - id: SVC-G
+    industry: service
+    taxpayer_type: general_vat
+    name_zh: 服务业-一般纳税人
+    description: 一般纳税人服务业，含鉴证咨询、信息技术服务、租赁
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-G-001
+      - L2-TAX-G-002
+      - L2-TAX-G-003
+      - L2-TAX-G-004
+      - L2-TAX-G-005
+      - L2-TAX-G-008
+      - L2-TAX-G-009
+      - L2-TAX-G-010
+      - L2-IND-SVC-001
+      - L2-IND-SVC-002
+      - L2-IND-SVC-003
+      - L2-IND-SVC-G-004
+      - L2-IND-SVC-G-005
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+      L1-006: MEDIUM  # 服务业波动大
+    l3_enabled: true
+
+  # ============================================================
+  # 服务业 × 小规模纳税人
+  # ============================================================
+  - id: SVC-S
+    industry: service
+    taxpayer_type: small_scale_vat
+    name_zh: 服务业-小规模纳税人
+    description: 小规模服务业
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-S-001
+      - L2-TAX-S-002
+      - L2-TAX-S-003
+      - L2-TAX-S-004
+      - L2-TAX-S-005
+      - L2-TAX-S-006
+      - L2-TAX-S-008
+      - L2-IND-SVC-001
+      - L2-IND-SVC-002
+      - L2-IND-SVC-003
+      - L2-IND-SVC-S-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+    l3_enabled: true
+
+  # ============================================================
+  # 建筑业 × 一般纳税人
+  # ============================================================
+  - id: CON-G
+    industry: construction
+    taxpayer_type: general_vat
+    name_zh: 建筑业-一般纳税人
+    description: 一般纳税人建筑业，含房建、市政、装饰、安装
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-G-001
+      - L2-TAX-G-002
+      - L2-TAX-G-003
+      - L2-TAX-G-004
+      - L2-TAX-G-005
+      - L2-TAX-G-008
+      - L2-TAX-G-010
+      - L2-IND-CON-001
+      - L2-IND-CON-002
+      - L2-IND-CON-003
+      - L2-IND-CON-004
+      - L2-IND-CON-005
+      - L2-IND-CON-G-006
+      - L2-IND-CON-G-007
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-004: INFO  # 建筑业单行分录很常见
+      L1-005: LOW
+      L1-006: MEDIUM
+    l3_enabled: true
+
+  # ============================================================
+  # 建筑业 × 小规模纳税人
+  # ============================================================
+  - id: CON-S
+    industry: construction
+    taxpayer_type: small_scale_vat
+    name_zh: 建筑业-小规模纳税人
+    description: 小规模建筑业
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-S-001
+      - L2-TAX-S-002
+      - L2-TAX-S-003
+      - L2-TAX-S-004
+      - L2-TAX-S-005
+      - L2-TAX-S-006
+      - L2-TAX-S-008
+      - L2-IND-CON-001
+      - L2-IND-CON-002
+      - L2-IND-CON-003
+      - L2-IND-CON-004
+      - L2-IND-CON-005
+      - L2-IND-CON-S-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-004: INFO
+      L1-005: LOW
+    l3_enabled: true
+
+  # ============================================================
+  # 科技公司 × 一般纳税人
+  # ============================================================
+  - id: TEC-G
+    industry: technology
+    taxpayer_type: general_vat
+    name_zh: 科技公司-一般纳税人
+    description: 一般纳税人科技公司，含软件开发、集成电路、互联网平台
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-G-001
+      - L2-TAX-G-002
+      - L2-TAX-G-003
+      - L2-TAX-G-004
+      - L2-TAX-G-005
+      - L2-TAX-G-008
+      - L2-TAX-G-010
+      - L2-IND-TEC-001
+      - L2-IND-TEC-002
+      - L2-IND-TEC-003
+      - L2-IND-TEC-004
+      - L2-IND-TEC-G-005
+      - L2-IND-TEC-G-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+      L1-006: MEDIUM  # 科技公司项目制波动
+    l3_enabled: true
+
+  # ============================================================
+  # 科技公司 × 小规模纳税人
+  # ============================================================
+  - id: TEC-S
+    industry: technology
+    taxpayer_type: small_scale_vat
+    name_zh: 科技公司-小规模纳税人
+    description: 小规模科技公司
+    enabled_rule_ids:
+      - L1-001
+      - L1-001R
+      - L1-002
+      - L1-002D
+      - L1-003
+      - L1-004
+      - L1-005
+      - L1-006
+      - L2-TAX-S-001
+      - L2-TAX-S-002
+      - L2-TAX-S-003
+      - L2-TAX-S-004
+      - L2-TAX-S-005
+      - L2-TAX-S-006
+      - L2-TAX-S-008
+      - L2-IND-TEC-001
+      - L2-IND-TEC-002
+      - L2-IND-TEC-003
+      - L2-IND-TEC-004
+      - L2-IND-TEC-S-006
+      - L3-001
+    severity_overrides:
+      L1-001: LOW
+      L1-002: LOW
+      L1-005: LOW
+    l3_enabled: true

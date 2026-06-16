@@ -1,0 +1,255 @@
+import { app, dialog, shell, type IpcMain } from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type {
+  AnalysisSource,
+  FileInfo,
+  OpenPathResult,
+  SaveArtifactParams,
+  SaveArtifactResult,
+  SaveConversationParams,
+  SaveConversationResult,
+  WorkspaceFolder
+} from '../../src/types/api.js';
+
+type SelectPathOptions = {
+  defaultPath?: string;
+};
+
+export function registerFileIpc(ipcMain: IpcMain) {
+  ipcMain.handle('files:upload', async (_event, filePaths: string[]): Promise<FileInfo[]> => {
+    return readFileInfos(filePaths);
+  });
+
+  ipcMain.handle('files:load-sample', async (): Promise<FileInfo[]> => {
+    const sampleDir = path.resolve(process.cwd(), 'sample', 'real', '2026-01');
+    const filePaths = [
+      path.join(sampleDir, '测试-凭证-1月.xls'),
+      path.join(sampleDir, '测试-余额表-1月.xls')
+    ];
+    return readFileInfos(filePaths);
+  });
+
+  ipcMain.handle('files:select-workspace-root', async (_event, options?: SelectPathOptions): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({
+      title: '选择客户工作空间根目录',
+      buttonLabel: '选择此文件夹',
+      defaultPath: options?.defaultPath,
+      properties: ['openDirectory', 'createDirectory']
+    });
+
+    if (result.canceled || !result.filePaths[0]) {
+      return null;
+    }
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('files:select-analysis-source', async (_event, options?: SelectPathOptions): Promise<AnalysisSource | null> => {
+    const result = await dialog.showOpenDialog({
+      title: '选择分析月份文件夹或凭证/报表文件',
+      buttonLabel: '选择用于分析',
+      defaultPath: options?.defaultPath,
+      filters: [
+        { name: '凭证和报表文件', extensions: ['xlsx', 'xls', 'csv'] },
+        { name: '全部文件', extensions: ['*'] }
+      ],
+      properties: ['openFile', 'openDirectory', 'multiSelections']
+    });
+
+    if (result.canceled || !result.filePaths.length) {
+      return null;
+    }
+
+    const selectedPaths = result.filePaths;
+    const firstStat = await fs.stat(selectedPaths[0]);
+    const basePath = firstStat.isDirectory() ? selectedPaths[0] : path.dirname(selectedPaths[0]);
+    const analysisFiles = firstStat.isDirectory()
+      ? await listAnalysisFiles(basePath)
+      : selectedPaths.filter(isAnalysisFile);
+
+    return {
+      basePath,
+      files: await readFileInfos(analysisFiles),
+      outputPath: path.join(basePath, '输出')
+    };
+  });
+
+  ipcMain.handle(
+    'files:ensure-workspace-folder',
+    async (_event, params: { rootPath: string; clientName: string; period: string }): Promise<WorkspaceFolder> => {
+      const rootPath = params.rootPath || defaultWorkspaceRoot();
+      const clientPath = path.join(rootPath, safeSegment(params.clientName));
+      await fs.mkdir(clientPath, { recursive: true });
+      return {
+        rootPath,
+        clientPath,
+        periodPath: clientPath,
+        inputPath: clientPath,
+        outputPath: path.join(clientPath, '输出')
+      };
+    }
+  );
+
+  ipcMain.handle(
+    'files:archive-workspace-files',
+    async (_event, params: { periodPath: string; files: FileInfo[] }): Promise<FileInfo[]> => {
+      return params.files;
+    }
+  );
+
+  ipcMain.handle(
+    'files:save-workspace-report',
+    async (_event, params: { periodPath: string; report: unknown }): Promise<string> => {
+      const outputPath = path.join(params.periodPath, '输出');
+      await fs.mkdir(outputPath, { recursive: true });
+      const reportTimestamp = timestamp();
+      const reportPath = path.join(outputPath, `检查报告-${reportTimestamp}.json`);
+      await fs.writeFile(reportPath, JSON.stringify(params.report, null, 2), 'utf8');
+
+      const markdown = extractMarkdownReport(params.report);
+      if (!markdown) {
+        return reportPath;
+      }
+
+      const markdownPath = path.join(outputPath, `检查报告-${reportTimestamp}.md`);
+      await fs.writeFile(markdownPath, markdown, 'utf8');
+      return markdownPath;
+    }
+  );
+
+  ipcMain.handle('files:open-path', async (_event, targetPath: string): Promise<OpenPathResult> => {
+    if (!targetPath) {
+      return { ok: false, message: '没有可打开的路径。' };
+    }
+
+    try {
+      const errorMessage = await shell.openPath(targetPath);
+      if (errorMessage) {
+        return { ok: false, message: errorMessage };
+      }
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error)
+      };
+    }
+  });
+
+  ipcMain.handle('files:save-artifact', async (_event, params: SaveArtifactParams): Promise<SaveArtifactResult> => {
+    try {
+      const outputDir = path.join(app.getPath('documents'), 'VoucherAI产出');
+      await fs.mkdir(outputDir, { recursive: true });
+      const filePath = path.join(outputDir, `${timestamp()}-${safeSegment(params.title)}${artifactExtension(params.type)}`);
+      await fs.writeFile(filePath, stripThinkingContent(params.content), 'utf8');
+
+      const errorMessage = await shell.openPath(filePath);
+      if (errorMessage) {
+        return { ok: false, path: filePath, message: errorMessage };
+      }
+      return { ok: true, path: filePath };
+    } catch (error) {
+      return {
+        ok: false,
+        message: error instanceof Error ? error.message : String(error)
+      };
+    }
+  });
+
+  ipcMain.handle(
+    'files:save-conversation',
+    async (_event, params: SaveConversationParams): Promise<SaveConversationResult> => {
+      try {
+        const outputDir = path.join(params.rootPath || defaultWorkspaceRoot(), '通用对话');
+        await fs.mkdir(outputDir, { recursive: true });
+        const filePath = path.join(outputDir, `${timestamp()}-${safeSegment(params.title)}.md`);
+        await fs.writeFile(filePath, stripThinkingContent(params.markdown), 'utf8');
+        return { ok: true, path: filePath };
+      } catch (error) {
+        return {
+          ok: false,
+          message: error instanceof Error ? error.message : String(error)
+        };
+      }
+    }
+  );
+}
+
+async function readFileInfos(filePaths: string[]): Promise<FileInfo[]> {
+  const results: FileInfo[] = [];
+
+  for (const filePath of filePaths) {
+    const stat = await fs.stat(filePath);
+    results.push({
+      path: filePath,
+      name: path.basename(filePath),
+      size: stat.size,
+      extension: path.extname(filePath).toLowerCase(),
+      type: inferFileType(filePath)
+    });
+  }
+
+  return results;
+}
+
+async function listAnalysisFiles(directoryPath: string): Promise<string[]> {
+  const entries = await fs.readdir(directoryPath, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(directoryPath, entry.name))
+    .filter(isAnalysisFile);
+}
+
+function isAnalysisFile(filePath: string): boolean {
+  return ['.xlsx', '.xls', '.csv'].includes(path.extname(filePath).toLowerCase());
+}
+
+function inferFileType(filePath: string): FileInfo['type'] {
+  const normalized = path.basename(filePath).toLowerCase();
+  if (normalized.includes('余额') || normalized.includes('balance')) {
+    return 'balance';
+  }
+  if (normalized.includes('凭证') || normalized.includes('voucher')) {
+    return 'voucher';
+  }
+  return 'unknown';
+}
+
+function defaultWorkspaceRoot(): string {
+  return path.join(app.getPath('documents'), 'VoucherAI工作空间');
+}
+
+function safeSegment(value: string): string {
+  return value.replace(/[<>:"/\\|?*]/g, '_').trim().slice(0, 60) || '未命名';
+}
+
+function timestamp(): string {
+  return new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
+}
+
+function extractMarkdownReport(report: unknown): string | null {
+  if (!report || typeof report !== 'object' || !('markdown_report' in report)) {
+    return null;
+  }
+  const markdown = (report as { markdown_report?: unknown }).markdown_report;
+  return typeof markdown === 'string' && markdown.trim() ? markdown : null;
+}
+
+function artifactExtension(type: SaveArtifactParams['type']) {
+  if (type === 'html') {
+    return '.html';
+  }
+  if (type === 'markdown') {
+    return '.md';
+  }
+  return '.txt';
+}
+
+function stripThinkingContent(value: string) {
+  return value
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```thinking[\s\S]*?```/gi, '')
+    .replace(/(?:^|\n)\s*(?:思考过程|推理过程|分析过程)[:：][\s\S]*?(?=\n\s*(?:最终结论|结论|正文|方案)[:：]|\n#|\n##|$)/g, '\n')
+    .replace(/^\s*(?:最终结论|结论|正文|方案)[:：]\s*/m, '')
+    .trim();
+}

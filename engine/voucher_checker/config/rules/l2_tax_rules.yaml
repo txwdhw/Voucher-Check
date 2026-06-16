@@ -1,0 +1,217 @@
+# L2 税务规则配置（一般纳税人 + 小规模纳税人）
+
+rules:
+  # ============================================================
+  # 一般纳税人税务规则
+  # ============================================================
+  L2-TAX-G-001:
+    name: 一般纳税人销项税计提完整性
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_general_vat_revenue_without_output_tax
+    applicable_taxpayer_types: [general_vat]
+    params:
+      exempt_keywords: ["免税", "不征税", "零税率", "出口", "简易计税", "差额征税"]
+    description: 贷方收入应有应交税费/销项税/简易计税
+    category: tax
+
+  L2-TAX-G-002:
+    name: 一般纳税人进项税抵扣合规
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_input_tax_compliance
+    applicable_taxpayer_types: [general_vat]
+    params:
+      compliance_keywords: ["专用发票", "海关进口", "完税凭证", "计算抵扣"]
+    description: 进项税应有合规凭证依据
+    category: tax
+
+  L2-TAX-G-003:
+    name: 一般纳税人进项税额转出
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_general_vat_input_transfer
+    applicable_taxpayer_types: [general_vat]
+    params:
+      trigger_keywords: ["转出", "不得抵扣", "免税项目"]
+    description: 转出业务应有进项税额转出
+    category: tax
+
+  L2-TAX-G-004:
+    name: 一般纳税人减免税核算
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_tax_reduction
+    applicable_taxpayer_types: [general_vat]
+    params:
+      trigger_keywords: ["免税", "不征税", "零税率", "即征即退"]
+    description: 减免税业务应有减免税款或营业外收入
+    category: tax
+
+  L2-TAX-G-005:
+    name: 一般纳税人视同销售识别
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_general_vat_deemed_sales
+    applicable_taxpayer_types: [general_vat]
+    params:
+      trigger_keywords: ["赠送", "对外投资", "分配", "抵债", "员工福利"]
+    description: 视同销售应有销项税额
+    category: tax
+
+  L2-TAX-G-006:
+    name: 一般纳税人收入与开票差异
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_invoice_mismatch
+    applicable_taxpayer_types: [general_vat]
+    params:
+      diff_threshold: 0.10
+    description: 凭证收入 vs 开票金额差异 > 10%
+    category: tax
+
+  L2-TAX-G-007:
+    name: 一般纳税人纳税义务时间
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_tax_obligation_timing
+    applicable_taxpayer_types: [general_vat]
+    params:
+      pre_collection_threshold_days: 90
+    description: 预收账款长期未确认收入可能存在纳税义务时点问题
+    category: tax
+
+  L2-TAX-G-008:
+    name: 一般纳税人价外费用
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_extracharges
+    applicable_taxpayer_types: [general_vat]
+    params:
+      trigger_keywords: ["手续费", "违约金", "赔偿", "滞纳金", "补贴"]
+    description: 价外费用应有销项税额
+    category: tax
+
+  L2-TAX-G-009:
+    name: 一般纳税人差额征税识别
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_general_vat_differential
+    applicable_taxpayer_types: [general_vat]
+    params:
+      eligible_services: ["经纪代理", "客运站", "旅游服务", "劳务派遣", "建筑服务"]
+    description: 差额征税业务应有对应科目
+    category: tax
+
+  L2-TAX-G-010:
+    name: 一般纳税人期末结转
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_general_vat_period_end_carry
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 月末应有应交增值税—转出未交/多交结转
+    category: tax
+
+  # ============================================================
+  # 小规模纳税人税务规则
+  # ============================================================
+  L2-TAX-S-001:
+    name: 小规模进项税科目错用
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_small_scale_vat_detail_accounts
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模出现进项税额/销项税额三级明细
+    category: tax
+
+  L2-TAX-S-002:
+    name: 小规模销项税科目错用
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_small_scale_output_tax_account
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模出现销项税额明细
+    category: tax
+
+  L2-TAX-S-003:
+    name: 小规模价税合并
+    layer: L2
+    enabled: true
+    default_severity: INFO
+    function: check_small_scale_price_tax_combined
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 贷方主营业务收入金额应为价税合计
+    category: tax
+
+  L2-TAX-S-004:
+    name: 小规模 3% 减按 1% 适用性
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_small_scale_reduced_rate_eligibility
+    applicable_taxpayer_types: [small_scale_vat]
+    params:
+      ineligible_subindustries: ["不动产销售", "不动产租赁", "建筑", "鉴证咨询", "娱乐", "转让土地使用权"]
+    description: 部分行业不可享 1% 减按
+    category: tax
+
+  L2-TAX-S-005:
+    name: 小规模增值税申报口径
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_small_scale_filing_period
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 月度应有应交税费—应交增值税贷方结转
+    category: tax
+
+  L2-TAX-S-006:
+    name: 小规模季度申报合规
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_small_scale_quarterly_filing
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 季度末应有结转分录
+    category: tax
+
+  L2-TAX-S-007:
+    name: 小规模代开发票识别
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_small_scale_proxy_invoice
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 代开应有应交税费对应借方或红字
+    category: tax
+
+  L2-TAX-S-008:
+    name: 小规模免税项目识别
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_small_scale_tax_exempt
+    applicable_taxpayer_types: [small_scale_vat]
+    params:
+      trigger_keywords: ["免税", "小微", "月10万", "季30万"]
+    description: 免税项目应有营业外收入—政府补助
+    category: tax

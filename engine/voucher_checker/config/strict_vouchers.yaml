@@ -1,0 +1,250 @@
+# 行业刚性凭证清单
+#
+# 每个凭证项定义：
+# - id            唯一 ID
+# - name          凭证名称
+# - triggers      触发条件
+# - identifiers   识别关键词
+# - exemptions    例外条件
+# - severity      严重等级
+# - frequency     检查频率
+
+common:
+  - id: SV-001
+    name: 工资计提
+    triggers:
+      - 存在员工
+      - 上期存在工资
+    identifiers:
+      account_keywords: [应付职工薪酬, 工资, 薪酬, 奖金]
+      summary_keywords: [工资, 薪酬, 计提工资]
+    exemptions:
+      - 无员工（个体工商户可豁免）
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-002
+    name: 社保计提
+    triggers:
+      - 存在员工
+    identifiers:
+      account_keywords: [应付职工薪酬, 社保, 五险]
+      summary_keywords: [社保, 计提社保]
+    exemptions:
+      - 无员工
+      - 社保由个人代缴
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-003
+    name: 银行对账
+    triggers:
+      - 期末
+    identifiers:
+      account_keywords: [银行存款]
+      summary_keywords: [银行对账, 余额调节]
+    exemptions:
+      - 无银行账户
+    severity: MEDIUM
+    frequency: 月
+
+manufacturing:
+  - id: SV-MFG-001
+    name: 领料出库
+    triggers:
+      - 存在生产
+    identifiers:
+      account_keywords: [原材料, 生产成本, 制造费用]
+      summary_keywords: [领料, 出库, 投料]
+    exemptions:
+      - 全委外加工
+      - 纯贸易型制造
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-MFG-002
+    name: 工时工资分摊
+    triggers:
+      - 存在生产工人
+    identifiers:
+      account_keywords: [生产成本_人工, 制造费用_工资]
+      summary_keywords: [工时分摊, 工资分配]
+    exemptions:
+      - 无生产工人
+    severity: MEDIUM
+    frequency: 月
+
+  - id: SV-MFG-003
+    name: 制造费用结转
+    triggers:
+      - 期末
+    identifiers:
+      account_keywords: [制造费用, 生产成本]
+      summary_keywords: [制造费用结转, 间接费用分配]
+    exemptions: []
+    severity: MEDIUM
+    frequency: 月
+
+  - id: SV-MFG-004
+    name: 产成品入库
+    triggers:
+      - 存在完工产品
+    identifiers:
+      account_keywords: [库存商品, 生产成本]
+      summary_keywords: [完工入库, 产成品入库]
+    exemptions:
+      - 在产品
+    severity: MEDIUM
+    frequency: 月
+
+retail:
+  - id: SV-RTL-001
+    name: 销售日报
+    triggers:
+      - 营业
+    identifiers:
+      account_keywords: [主营业务收入, 库存商品, 现金, 银行存款]
+      summary_keywords: [销售, 零售, 出货]
+    exemptions: []
+    severity: HIGH
+    frequency: 日
+
+  - id: SV-RTL-002
+    name: 库存盘点
+    triggers:
+      - 期末
+    identifiers:
+      account_keywords: [库存商品, 存货]
+      summary_keywords: [盘点, 盘盈, 盘亏]
+    exemptions: []
+    severity: MEDIUM
+    frequency: 月
+
+  - id: SV-RTL-003
+    name: 收银长短期挂账清理
+    triggers:
+      - 存在挂账
+    identifiers:
+      account_keywords: [其他应付款, 待处理财产损溢]
+      summary_keywords: [长款, 短款, 收银挂账]
+    exemptions: []
+    severity: LOW
+    frequency: 月
+
+service:
+  - id: SV-SVC-001
+    name: 服务收入确认
+    triggers:
+      - 提供服务
+    identifiers:
+      account_keywords: [主营业务收入, 应收账款, 预收账款, 合同负债]
+      summary_keywords: [服务费, 咨询费, 服务收入]
+    exemptions: []
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-SVC-002
+    name: 项目成本归集
+    triggers:
+      - 项目制
+    identifiers:
+      account_keywords: [主营业务成本, 劳务成本, 合同履约成本]
+      summary_keywords: [项目成本, 工时, 外包费]
+    exemptions:
+      - 非项目制
+    severity: MEDIUM
+    frequency: 月
+
+  - id: SV-SVC-003
+    name: 人力成本结转
+    triggers:
+      - 期末
+    identifiers:
+      account_keywords: [主营业务成本, 应付职工薪酬]
+      summary_keywords: [人力成本结转]
+    exemptions: []
+    severity: MEDIUM
+    frequency: 月
+
+construction:
+  - id: SV-CON-001
+    name: 工程结算
+    triggers:
+      - 存在工程合同
+    identifiers:
+      account_keywords: [工程结算, 合同结算, 应收账款]
+      summary_keywords: [工程结算, 进度款, 结算]
+    exemptions: []
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-CON-002
+    name: 工程施工归集
+    triggers:
+      - 在建项目
+    identifiers:
+      account_keywords: [工程施工, 合同履约成本]
+      summary_keywords: [工程施工, 材料费, 人工费]
+    exemptions: []
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-CON-003
+    name: 完工百分比确认
+    triggers:
+      - 期末
+    identifiers:
+      account_keywords: [主营业务收入, 合同履约成本, 工程施工]
+      summary_keywords: [完工进度, 完工百分比, 收入确认]
+    exemptions:
+      - 非长期合同
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-CON-004
+    name: 农民工工资专户
+    triggers:
+      - 存在劳务
+    identifiers:
+      account_keywords: [应付职工薪酬, 银行存款, 其他应付款]
+      summary_keywords: [农民工, 工资专户, 劳务费]
+    exemptions:
+      - 无劳务分包
+    severity: HIGH
+    frequency: 月
+
+technology:
+  - id: SV-TEC-001
+    name: 研发费用归集
+    triggers:
+      - 存在研发活动
+    identifiers:
+      account_keywords: [研发费用, 研发支出, 开发支出]
+      summary_keywords: [研发, 研发投入, 项目研发]
+    exemptions:
+      - 无研发活动
+    severity: HIGH
+    frequency: 月
+
+  - id: SV-TEC-002
+    name: 政府补助确认
+    triggers:
+      - 收到补助
+    identifiers:
+      account_keywords: [其他收益, 营业外收入, 递延收益]
+      summary_keywords: [政府补助, 财政补贴, 专项资金]
+    exemptions: []
+    severity: MEDIUM
+    frequency: 不定期
+
+  - id: SV-TEC-003
+    name: 软件产品即征即退
+    triggers:
+      - 销售自行开发软件
+    identifiers:
+      account_keywords: [其他收益, 应交税费_应交增值税]
+      summary_keywords: [即征即退, 软件产品]
+    exemptions:
+      - 非软件企业
+    severity: MEDIUM
+    frequency: 月

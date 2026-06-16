@@ -1,0 +1,532 @@
+import { useRef, useState } from 'react';
+import { useChatStore } from '../stores/chat-store';
+import { useArtifactStore } from '../stores/artifact-store';
+import { builtInModels, resolveModelForTask } from '../model-options';
+import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
+
+export function InputBar() {
+  const [draft, setDraft] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const {
+    clients,
+    activeClientId,
+    activeGeneralConversationId,
+    workspaceRoot,
+    workspaceData,
+    industry,
+    isRunning,
+    activeModelId,
+    setActiveModelId,
+    startGeneralConversation,
+    setFiles,
+    addMessage,
+    messages,
+    setReport,
+    setRunning,
+    setProgress,
+    activeReport,
+    setActiveWorkspaceFolder
+  } = useChatStore();
+  const activeClient = clients.find((client) => client.id === activeClientId) ?? null;
+  const activeFolder = activeClientId ? workspaceData[activeClientId]?.folder : null;
+  const files = activeClientId ? workspaceData[activeClientId]?.files ?? [] : [];
+  const reportModel = resolveModelForTask(activeModelId, 'report-summary');
+  const addArtifact = useArtifactStore((state) => state.addArtifact);
+
+  function ensureGeneralConversation() {
+    if (!activeClientId && !activeGeneralConversationId) {
+      startGeneralConversation();
+    }
+  }
+
+  function focusTextareaSoon() {
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  }
+
+  function focusComposer(event: React.MouseEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement;
+    if (target.closest('button, select, textarea, input')) {
+      return;
+    }
+    event.preventDefault();
+    ensureGeneralConversation();
+    focusTextareaSoon();
+  }
+
+  async function selectAnalysisSource() {
+    if (!activeClient) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '请先在左侧选择客户公司，再选择该客户空间下要分析的月份文件夹或凭证/报表文件。'
+      });
+      return;
+    }
+
+    const clientFolder =
+      activeFolder ??
+      (await window.voucherAI.ensureWorkspaceFolder({
+        rootPath: workspaceRoot,
+        clientName: activeClient.name,
+        period: activeClient.period
+      }));
+
+    const source = await window.voucherAI.selectAnalysisSource({
+      defaultPath: clientFolder.clientPath
+    });
+    if (!source) {
+      return;
+    }
+
+    const analysisFolder = {
+      ...clientFolder,
+      periodPath: source.basePath,
+      inputPath: source.basePath,
+      outputPath: source.outputPath
+    };
+    setActiveWorkspaceFolder(analysisFolder);
+    setFiles(source.files);
+    addMessage({
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: source.files.length
+        ? `已选择分析目录：${source.basePath}。识别到 ${source.files.length} 个凭证/报表文件，报告将输出到：${source.outputPath}`
+        : `已选择分析目录：${source.basePath}，但没有识别到 .xls/.xlsx/.csv 文件。请重新选择月份文件夹或直接选择文件。`,
+      files: source.files
+    });
+    if (source.files.length) {
+      await previewSelectedFiles(source.files);
+    }
+  }
+
+  async function sendMessage() {
+    const text = draft.trim();
+    if (!text || isRunning) {
+      return;
+    }
+
+    ensureGeneralConversation();
+
+    const userMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: text
+    } as const;
+    const conversationHistory = buildModelHistory([...messages, userMessage]);
+
+    addMessage(userMessage);
+    setDraft('');
+
+    if (isVoucherAnalysisIntent(text)) {
+      await runVoucherAnalysisFromMessage();
+      return;
+    }
+
+    await askModel(text, conversationHistory);
+  }
+
+  async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>) {
+    const taskType = inferModelTaskType(text, Boolean(activeReport));
+    setRunning(true);
+    try {
+      const result = await window.voucherAI.askModel({
+        modelId: activeModelId,
+        taskType,
+        prompt: text,
+        history,
+        context: {
+          clientName: activeClient?.name,
+          period: activeClient?.period,
+          industry,
+          taxpayerType: activeClient?.taxpayerType,
+          accountingStandard: activeClient?.accountingStandard,
+          report: activeReport
+        }
+      });
+      const finalAnswer = stripThinkingContent(result.answer);
+      const artifact = buildArtifactCandidate(text, finalAnswer, activeClientId ?? activeGeneralConversationId ?? 'general');
+      if (artifact) {
+        addArtifact(artifact);
+        addMessage({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: buildArtifactChatReceipt(artifact.title, artifact.type)
+        });
+        return;
+      }
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: finalAnswer
+      });
+    } catch (error) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `模型调用失败：${error instanceof Error ? error.message : String(error)}`
+      });
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function runVoucherAnalysisFromMessage() {
+    if (isRunning) {
+      return;
+    }
+
+    if (!activeClient) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '请先在左侧选择客户公司，再选择该客户空间下要分析的月份文件夹或文件。'
+      });
+      return;
+    }
+
+    if (!files.length) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '请先点击回形针按钮，选择该客户空间下要分析的月份文件夹，或直接选择凭证/报表文件，然后再发送“凭证分析”。'
+      });
+      return;
+    }
+
+    const importPreview = await previewSelectedFiles(files, { silentSuccess: true });
+    if (importPreview && !importPreview.ok) {
+      const shouldContinue = window.confirm('导入预检发现错误，继续检查可能得到不可靠报告。是否仍然继续？');
+      if (!shouldContinue) {
+        addMessage({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: '已取消检查。请先修正导入预检中的文件、字段或金额日期问题。'
+        });
+        return;
+      }
+    }
+
+    setRunning(true);
+    setProgress({
+      task_id: 'task-ui',
+      stage: '准备',
+      message: `正在启动检查引擎，报告解释模型预选：${reportModel.model}`,
+      percent: 5
+    });
+
+    try {
+      const report = await window.voucherAI.runCheck({
+        taskId: crypto.randomUUID(),
+        files,
+        industry,
+        taxpayerType: activeClient.taxpayerType,
+        accountingStandard: activeClient.accountingStandard,
+        options: {
+          enableLlmSummary: false,
+          layers: ['L1', 'L2', 'L3']
+        }
+      });
+      setReport(report);
+
+      const folder =
+        activeFolder ??
+        (await window.voucherAI.ensureWorkspaceFolder({
+          rootPath: workspaceRoot,
+          clientName: activeClient.name,
+          period: activeClient.period
+        }));
+      setActiveWorkspaceFolder(folder);
+      const reportPath = await window.voucherAI.saveWorkspaceReport({
+        periodPath: folder.periodPath,
+        report
+      });
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `凭证分析完成。报告已保存：${reportPath}`
+      });
+    } catch (error) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `检查失败：${error instanceof Error ? error.message : String(error)}`
+      });
+    } finally {
+      setRunning(false);
+      setProgress(null);
+    }
+  }
+
+  async function previewSelectedFiles(
+    selectedFiles: FileInfo[],
+    options: { silentSuccess?: boolean } = {}
+  ): Promise<ImportPreviewResult | null> {
+    try {
+      const preview = await window.voucherAI.previewImport({ files: selectedFiles });
+      if (!options.silentSuccess || !preview.ok || preview.warnings.length) {
+        addMessage({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: formatImportPreview(preview)
+        });
+      }
+      return preview;
+    } catch (error) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `导入预检失败：${error instanceof Error ? error.message : String(error)}`
+      });
+      return null;
+    }
+  }
+
+  return (
+    <footer className="input-bar">
+      <div className="input-compose" onMouseDown={focusComposer}>
+        <div className="compose-row">
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            rows={2}
+            placeholder="输入问题，或发送“凭证分析”开始检查"
+            onFocus={ensureGeneralConversation}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                void sendMessage();
+              }
+            }}
+          />
+        </div>
+        <div className="compose-toolbar">
+          <div className="model-row">
+            <span>当前模型</span>
+            <select
+              value={activeModelId}
+              aria-label="选择当前模型"
+              onChange={(event) => setActiveModelId(event.target.value)}
+            >
+              {builtInModels.map((model) => (
+                <option value={model.id} key={model.id}>
+                  {model.id === 'auto' ? 'Auto 自动选择' : `${model.provider} · ${model.model}`}
+                </option>
+              ))}
+            </select>
+            <small>{getModelDescription(activeModelId)}</small>
+          </div>
+          <div className="compose-tools">
+            <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M8.5 12.5L14.8 6.2a3.2 3.2 0 014.5 4.5l-8.1 8.1a5 5 0 01-7.1-7.1l8.4-8.4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M10.2 14.2l6.4-6.4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                />
+              </svg>
+            </button>
+            <button className="send-icon-button" title="发送" disabled={!draft.trim() || isRunning} onClick={() => void sendMessage()}>
+              →
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+function isVoucherAnalysisIntent(text: string) {
+  const normalized = text.replace(/\s+/g, '');
+  return (
+    normalized === '凭证分析' ||
+    normalized === '凭证检查' ||
+    normalized.includes('帮我做凭证分析') ||
+    normalized.includes('做凭证分析') ||
+    normalized.includes('开始凭证分析') ||
+    normalized.includes('检查凭证')
+  );
+}
+
+function formatImportPreview(preview: ImportPreviewResult) {
+  const lines = [
+    `导入预检${preview.ok ? '通过' : '发现问题'}。`,
+    '',
+    `- 凭证文件：${preview.voucher_file?.name ?? '未识别'}`,
+    `- 凭证分录：${preview.voucher_line_count} 行`,
+    `- 余额表：${preview.balance_file?.name ?? '未选择'}`,
+    `- 余额表科目：${preview.balance_account_count} 个`
+  ];
+
+  const mappedEntries = Object.entries(preview.mapped_columns);
+  if (mappedEntries.length) {
+    lines.push('', '字段映射：');
+    for (const [standardField, sourceField] of mappedEntries.slice(0, 12)) {
+      lines.push(`- ${standardField} ← ${sourceField}`);
+    }
+  }
+
+  if (preview.warnings.length) {
+    lines.push('', '提示：');
+    for (const warning of preview.warnings) {
+      lines.push(`- ${warning}`);
+    }
+  }
+
+  if (preview.import_errors.length) {
+    lines.push('', '导入错误：');
+    for (const error of preview.import_errors.slice(0, 12)) {
+      const row = error.row ? `第 ${error.row} 行：` : '';
+      const field = error.field ? `字段 ${error.field}：` : '';
+      lines.push(`- ${row}${field}${error.message}`);
+    }
+    if (preview.import_errors.length > 12) {
+      lines.push(`- 还有 ${preview.import_errors.length - 12} 条错误未展开。`);
+    }
+  }
+
+  lines.push('', preview.ok ? '已完成导入确认，可发送“凭证分析”开始检查。' : '建议先修正以上问题，再开始检查。');
+  return lines.join('\n');
+}
+
+function getModelDescription(modelId: string) {
+  if (modelId === 'auto') {
+    return '普通问答用 Flash，报告解释和复核建议用 Pro';
+  }
+  if (modelId === 'deepseek-v4-flash') {
+    return '轻量问答和简短解释，优先节省 Token 成本';
+  }
+  if (modelId === 'deepseek-v4-pro') {
+    return '复杂复核、报告解释和高风险问题推理';
+  }
+  if (modelId === 'ollama') {
+    return '本地模型，适合敏感凭证问答';
+  }
+  return '第三方模型，需在模型设置中配置 API Key 后启用';
+}
+
+function inferModelTaskType(text: string, hasReport: boolean) {
+  const normalized = text.toLowerCase();
+  if (
+    hasReport ||
+    normalized.includes('报告') ||
+    normalized.includes('复核') ||
+    normalized.includes('风险') ||
+    normalized.includes('建议') ||
+    normalized.includes('原因') ||
+    normalized.includes('分析')
+  ) {
+    return 'audit-review' as const;
+  }
+  return 'short-chat' as const;
+}
+
+function buildModelHistory(history: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>) {
+  const recent = history
+    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .slice(-8)
+    .map((message) => ({
+      role: message.role as 'user' | 'assistant',
+      content: message.content.trim()
+    }))
+    .filter((message) => message.content);
+
+  let totalLength = 0;
+  const maxLength = 24000;
+  const selected: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+
+  for (const message of [...recent].reverse()) {
+    const nextLength = totalLength + message.content.length;
+    if (nextLength > maxLength && selected.length) {
+      break;
+    }
+    selected.push({
+      ...message,
+      content: nextLength > maxLength ? message.content.slice(-maxLength + totalLength) : message.content
+    });
+    totalLength = Math.min(nextLength, maxLength);
+  }
+
+  return selected.reverse();
+}
+
+function buildArtifactCandidate(prompt: string, answer: string, scopeId: string) {
+  if (!shouldCreateArtifact(prompt, answer)) {
+    return null;
+  }
+
+  const type = inferArtifactType(prompt, answer);
+  return {
+    scopeId,
+    type,
+    title: inferArtifactTitle(prompt, type),
+    content: type === 'html' ? extractHtml(answer) : answer.trim(),
+    sourcePrompt: prompt
+  };
+}
+
+function shouldCreateArtifact(prompt: string, answer: string) {
+  const normalizedPrompt = prompt.toLowerCase().replace(/\s+/g, '');
+  const hasExplicitCreateAction =
+    /生成|创建|新建|输出|导出|保存|写一份|写一个|写成|整理成|做一份|做一个|制作|起草|拟一份|形成/.test(normalizedPrompt);
+  const hasArtifactTarget =
+    /文档|文件|markdown|md|html|网页|页面|落地页|报告|方案|计划|策划案|提纲|大纲|模板|脚本|文章|合同|制度|sop|prd|需求文档|说明书|简历|海报文案|右侧产出|产出栏/.test(
+      normalizedPrompt
+    );
+  const explicitHtml = /html|网页|页面|落地页/.test(normalizedPrompt) && hasExplicitCreateAction;
+  const explicitOutputArea = /右侧产出|产出栏|生成到右侧|放到右侧|保存到右侧/.test(normalizedPrompt);
+  return (explicitOutputArea || explicitHtml || (hasExplicitCreateAction && hasArtifactTarget)) && answer.trim().length >= 240;
+}
+
+function inferArtifactType(prompt: string, answer: string): ArtifactType {
+  if (/html|网页|页面|落地页/i.test(prompt) || /<!doctype html|<html[\s>]/i.test(answer)) {
+    return 'html';
+  }
+  if (/^#|\n#{1,3}\s|\n[-*]\s|\n\d+\.\s|\|.+\|/m.test(answer)) {
+    return 'markdown';
+  }
+  return 'text';
+}
+
+function inferArtifactTitle(prompt: string, type: ArtifactType) {
+  const cleaned = prompt
+    .replace(/^(请|帮我|给我|生成|写一份|写一个|做一份|做一个)+/g, '')
+    .replace(/[。！？?]+$/g, '')
+    .trim();
+  const fallback = type === 'html' ? 'HTML 产出' : '文档产出';
+  return (cleaned || fallback).slice(0, 28);
+}
+
+function extractHtml(answer: string) {
+  const fenced = answer.match(/```html\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) {
+    return fenced[1].trim();
+  }
+  const html = answer.match(/<!doctype html[\s\S]*|<html[\s\S]*<\/html>/i);
+  return (html?.[0] ?? answer).trim();
+}
+
+function buildArtifactChatReceipt(title: string, type: ArtifactType) {
+  const typeLabel = type === 'html' ? 'HTML 文件' : type === 'markdown' ? 'Markdown 文档' : '文本文档';
+  return `已生成「${title}」${typeLabel}，内容已放到右侧产出区域。`;
+}
+
+function stripThinkingContent(value: string) {
+  return value
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```thinking[\s\S]*?```/gi, '')
+    .replace(/(?:^|\n)\s*(?:思考过程|推理过程|分析过程)[:：][\s\S]*?(?=\n\s*(?:最终结论|结论|正文|方案)[:：]|\n#|\n##|$)/g, '\n')
+    .replace(/^\s*(?:最终结论|结论|正文|方案)[:：]\s*/m, '')
+    .trim();
+}

@@ -1,0 +1,26 @@
+# 会计准则/制度配置
+
+accounting_standards:
+  enterprise_standard:
+    name_zh: 企业会计准则
+    name_en: enterprise_standard
+    description: 一般企业适用的会计准则
+  small_business_standard:
+    name_zh: 小企业会计准则
+    name_en: small_business_standard
+    description: 适用于符合小企业会计准则适用范围的企业
+    forbidden_accounts:  # 出现 = LOW
+      - "公允价值变动损益"
+      - "其他综合收益"
+      - "递延所得税资产"
+      - "递延所得税负债"
+  business_entity_standard:
+    name_zh: 事业单位会计制度
+    name_en: business_entity_standard
+    description: 事业单位
+    forbidden_accounts:
+      - "主营业务收入"
+      - "主营业务成本"
+      - "本年利润"
+      - "利润分配"
+      - "所得税费用"

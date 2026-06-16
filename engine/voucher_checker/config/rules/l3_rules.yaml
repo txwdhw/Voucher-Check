@@ -1,0 +1,45 @@
+# L3 推理规则配置
+
+rules:
+  L3-001:
+    name: 余额发生额反推凭证缺失
+    layer: L3
+    enabled: true
+    default_severity: HIGH
+    function: check_balance_activity_without_voucher
+    params:
+      percent_threshold: 0.05
+      amount_threshold: 10000
+    description: 余额表发生额未找到对应凭证
+    category: inference
+    requires: balance_table
+
+  L3-002:
+    name: 历史连续性中断
+    layer: L3
+    enabled: true
+    default_severity: HIGH
+    function: check_historical_continuity
+    params:
+      amount_deviation_threshold: 0.50
+      required_history_periods: 1
+    description: 上期有的科目/凭证类型本期缺失
+    category: inference
+    requires: history
+
+  L3-003:
+    name: 金额突变
+    layer: L3
+    enabled: true
+    default_severity: MEDIUM
+    function: check_amount_spike
+    params:
+      spike_threshold: 0.50
+      industry_overrides:
+        retail: 2.00
+        service: 1.00
+        construction: 1.00
+      seasonal_exempt_keywords: ["春节", "双11", "618", "中秋", "国庆"]
+    description: 本期金额偏离历史均值 > 阈值
+    category: inference
+    requires: history

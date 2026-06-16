@@ -1,0 +1,32 @@
+# 纳税人类型配置
+
+taxpayer_types:
+  general_vat:
+    name_zh: 一般纳税人
+    name_en: general_vat
+    description: 年应税销售额 > 500 万，可抵扣进项税
+    default_severity_multiplier: 1.0
+    tax_accounts_expected:
+      - "应交税费—应交增值税—进项税额"
+      - "应交税费—应交增值税—销项税额"
+      - "应交税费—应交增值税—转出未交增值税"
+  small_scale_vat:
+    name_zh: 小规模纳税人
+    name_en: small_scale_vat
+    description: 年应税销售额 < 500 万，进项税不能抵扣
+    default_severity_multiplier: 1.0
+    forbidden_accounts:  # 出现这些科目 = HIGH
+      - "应交税费—应交增值税—进项税额"
+      - "应交税费—应交增值税—销项税额"
+      - "应交税费—应交增值税—进项税额转出"
+      - "应交税费—应交增值税—已交税金"
+    tax_rate: 0.03
+    tax_rate_reduced: 0.01  # 减按 1% 征收
+  non_vat:
+    name_zh: 非增值税主体
+    name_en: non_vat
+    description: 行政事业单位、个体工商户等
+    default_severity_multiplier: 1.0
+    forbidden_accounts:
+      - "应交税费—应交增值税"
+      - "应交税费—应交增值税—销项税额"

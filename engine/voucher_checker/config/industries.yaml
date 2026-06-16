@@ -1,0 +1,55 @@
+# 行业配置
+
+industries:
+  manufacturing:
+    name_zh: 制造业
+    name_en: manufacturing
+    description: 含来料加工、一般工贸
+    default_accounting_standard: enterprise_standard
+    keywords_for_detection:  # 用于自动检测行业
+      - "库存商品"
+      - "生产成本"
+      - "制造费用"
+      - "原材料"
+      - "主营业务成本"
+  retail:
+    name_zh: 零售业
+    name_en: retail
+    description: 含超市、百货、电商零售
+    default_accounting_standard: enterprise_standard
+    keywords_for_detection:
+      - "库存商品"
+      - "商品进销差价"
+      - "POS"
+      - "门店"
+      - "收银"
+  service:
+    name_zh: 服务业
+    name_en: service
+    description: 含鉴证咨询、信息技术服务、租赁
+    default_accounting_standard: enterprise_standard
+    keywords_for_detection:
+      - "服务收入"
+      - "劳务成本"
+      - "咨询"
+      - "技术服务"
+  construction:
+    name_zh: 建筑业
+    name_en: construction
+    description: 含房建、市政、装饰、安装
+    default_accounting_standard: enterprise_standard
+    keywords_for_detection:
+      - "工程施工"
+      - "工程结算"
+      - "合同履约成本"
+      - "农民工"
+  technology:
+    name_zh: 科技公司
+    name_en: technology
+    description: 含软件开发、集成电路、互联网平台
+    default_accounting_standard: enterprise_standard
+    keywords_for_detection:
+      - "研发支出"
+      - "研发费用"
+      - "软件"
+      - "开发"

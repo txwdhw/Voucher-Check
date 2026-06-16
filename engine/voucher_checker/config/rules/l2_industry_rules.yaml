@@ -1,0 +1,439 @@
+# L2 行业规则配置
+
+rules:
+  # ============================================================
+  # 制造业规则
+  # ============================================================
+  L2-IND-MFG-001:
+    name: 制造业销售成本结转
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_cost_chain
+    applicable_industries: [manufacturing]
+    params:
+      cost_keywords: ["主营业务成本", "库存商品", "生产成本"]
+    description: 制造业存在收入但未识别到主营业务成本结转
+    category: industry
+
+  L2-IND-MFG-002:
+    name: 制造业在产品/产成品变动
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_inventory_variance
+    applicable_industries: [manufacturing]
+    params:
+      variance_threshold: 0.05
+    description: 在产品或产成品余额变动 > 5%
+    category: industry
+
+  L2-IND-MFG-003:
+    name: 制造业制造费用归集
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_manufacturing_overhead_categories
+    applicable_industries: [manufacturing]
+    params:
+      required_categories: ["工资", "折旧", "水电", "物料消耗"]
+      min_match: 2
+    description: 制造费用应归集多类费用
+    category: industry
+
+  L2-IND-MFG-004:
+    name: 制造业委外加工识别
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_outsourcing
+    applicable_industries: [manufacturing]
+    params: {}
+    description: 摘要含委外应匹配委托加工物资
+    category: industry
+
+  L2-IND-MFG-005:
+    name: 制造业暂估入账冲回
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_estimated_reversal
+    applicable_industries: [manufacturing]
+    params: {}
+    description: 暂估入账应在下月或同月有红字冲回
+    category: industry
+
+  L2-IND-MFG-G-006:
+    name: 制造业消费税计提（一般纳税人）
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_consumption_tax
+    applicable_industries: [manufacturing]
+    applicable_taxpayer_types: [general_vat]
+    params:
+      taxable_products: ["化妆品", "烟", "酒", "小汽车", "电池", "涂料"]
+    description: 涉及应税消费品应识别应交消费税
+    category: industry_tax
+
+  L2-IND-MFG-G-007:
+    name: 制造业出口退税（一般纳税人）
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_manufacturing_export_refund
+    applicable_industries: [manufacturing]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 出口业务应有应收出口退税或出口退税科目
+    category: industry_tax
+
+  L2-IND-MFG-S-006:
+    name: 制造业小规模进项税错用
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_small_scale_vat_detail_accounts
+    applicable_industries: [manufacturing]
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模制造业出现一般纳税人进项税明细科目
+    category: industry_tax
+
+  # ============================================================
+  # 零售业规则
+  # ============================================================
+  L2-IND-RTL-001:
+    name: 零售业库存结转
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_retail_cost_chain
+    applicable_industries: [retail]
+    params: {}
+    description: 零售业有销售应匹配库存商品/主营业务成本
+    category: industry
+
+  L2-IND-RTL-002:
+    name: 零售业进销差价结转（售价核算）
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_retail_price_variance
+    applicable_industries: [retail]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 售价金额核算应有商品进销差价结转
+    category: industry
+
+  L2-IND-RTL-003:
+    name: 零售业视同销售识别
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_retail_deemed_sales
+    applicable_industries: [retail]
+    params: {}
+    description: 赠送/积分/捆绑/福利应有销项税或进项转出
+    category: industry_tax
+
+  L2-IND-RTL-004:
+    name: 零售业购物卡/预收账款
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_retail_gift_card
+    applicable_industries: [retail]
+    params: {}
+    description: 充值卡/购物卡应有预收账款或合同负债贷方
+    category: industry
+
+  L2-IND-RTL-005:
+    name: 零售业现金/POS 收款识别
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_retail_cash_pos
+    applicable_industries: [retail]
+    params: {}
+    description: 实体店应有现金或 POS 收款
+    category: industry
+
+  L2-IND-RTL-G-006:
+    name: 零售业联营/扣点模式（一般纳税人）
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_retail_consignment
+    applicable_industries: [retail]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 联营扣点应有应付账款—联营方
+    category: industry
+
+  L2-IND-RTL-S-006:
+    name: 零售业小规模销售折让
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_retail_sales_allowance
+    applicable_industries: [retail]
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模销售折让应冲减应收账款
+    category: industry
+
+  # ============================================================
+  # 服务业规则
+  # ============================================================
+  L2-IND-SVC-001:
+    name: 服务业收入成本配比
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_service_revenue_cost_match
+    applicable_industries: [service]
+    params: {}
+    description: 收入与劳务成本应在同期间
+    category: industry
+
+  L2-IND-SVC-002:
+    name: 服务业跨期收入确认
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_service_deferred_revenue
+    applicable_industries: [service]
+    params: {}
+    description: 项目/服务期应匹配预收账款或合同负债
+    category: industry
+
+  L2-IND-SVC-003:
+    name: 服务业工资占比异常
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_service_payroll_ratio
+    applicable_industries: [service]
+    params:
+      ratio_threshold: 0.80
+    description: 工资/收入 > 80% 时提示
+    category: industry
+
+  L2-IND-SVC-G-004:
+    name: 服务业经纪代理服务（一般纳税人）
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_service_intermediary
+    applicable_industries: [service]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 代收/代付应有其他应付款或应收账款过路
+    category: industry_tax
+
+  L2-IND-SVC-G-005:
+    name: 服务业鉴证咨询差额征税
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_service_consulting_differential
+    applicable_industries: [service]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 经纪代理/鉴证咨询应有差额征税科目
+    category: industry_tax
+
+  L2-IND-SVC-S-006:
+    name: 服务业 3% 减按 1% 适用性
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_service_reduced_rate_eligibility
+    applicable_industries: [service]
+    applicable_taxpayer_types: [small_scale_vat]
+    params:
+      ineligible_subindustries: ["建筑设计", "娱乐服务", "鉴证咨询", "转让土地使用权"]
+    description: 服务业小规模减按 1% 适用性检查
+    category: industry_tax
+
+  # ============================================================
+  # 建筑业规则
+  # ============================================================
+  L2-IND-CON-001:
+    name: 建筑业工程施工/工程结算匹配
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_construction_settlement_match
+    applicable_industries: [construction]
+    params:
+      variance_threshold: 0.10
+    description: 工程施工与工程结算按完工进度匹配
+    category: industry
+
+  L2-IND-CON-002:
+    name: 建筑业合同履约成本归集
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_construction_contract_cost
+    applicable_industries: [construction]
+    params: {}
+    description: 合同履约成本应高频出现
+    category: industry
+
+  L2-IND-CON-003:
+    name: 建筑业预收/备料款
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_construction_advance_receipt
+    applicable_industries: [construction]
+    params: {}
+    description: 预收/备料款应有预收账款
+    category: industry
+
+  L2-IND-CON-004:
+    name: 建筑业农民工工资专户
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_construction_migrant_wage
+    applicable_industries: [construction]
+    params: {}
+    description: 农民工工资应有专户
+    category: industry
+
+  L2-IND-CON-005:
+    name: 建筑业分包结算识别
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_construction_subcontracting
+    applicable_industries: [construction]
+    params: {}
+    description: 分包结算应有应付账款—分包方
+    category: industry
+
+  L2-IND-CON-G-006:
+    name: 建筑业简易计税 vs 一般计税并存
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_construction_mixed_vat
+    applicable_industries: [construction]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 同账套不得混用简易计税与销项税额
+    category: industry_tax
+
+  L2-IND-CON-G-007:
+    name: 建筑业老项目 3% 简易计税
+    layer: L2
+    enabled: true
+    default_severity: HIGH
+    function: check_construction_simplified_vat
+    applicable_industries: [construction]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 简易计税项目无进项抵扣
+    category: industry_tax
+
+  L2-IND-CON-S-006:
+    name: 建筑业小规模分包款差额扣除
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_construction_small_scale_differential
+    applicable_industries: [construction]
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模不可差额征税
+    category: industry_tax
+
+  # ============================================================
+  # 科技公司规则
+  # ============================================================
+  L2-IND-TEC-001:
+    name: 科技公司研发费用归集
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_technology_rd_categories
+    applicable_industries: [technology]
+    params:
+      required_categories: ["工资", "折旧", "材料", "技术服务"]
+      min_match: 2
+    description: 研发支出应归集多类费用
+    category: industry
+
+  L2-IND-TEC-002:
+    name: 科技公司研发与生产共用资产分摊
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_technology_shared_assets
+    applicable_industries: [technology]
+    params: {}
+    description: 研发用固定资产折旧应有研发支出—折旧
+    category: industry
+
+  L2-IND-TEC-003:
+    name: 科技公司政府补助递延
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_technology_government_grants
+    applicable_industries: [technology]
+    params: {}
+    description: 政府补助应有递延收益或其他收益
+    category: industry
+
+  L2-IND-TEC-004:
+    name: 科技公司软件产品即征即退
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_technology_software_refund
+    applicable_industries: [technology]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 软件即征即退应有其他收益—政府补助
+    category: industry_tax
+
+  L2-IND-TEC-G-005:
+    name: 科技公司销售自产软件 13%
+    layer: L2
+    enabled: true
+    default_severity: MEDIUM
+    function: check_technology_software_rate
+    applicable_industries: [technology]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 自产软件 13% 与外购软件转售 6% 区分
+    category: industry_tax
+
+  L2-IND-TEC-G-006:
+    name: 科技公司加计扣除预缴（一般纳税人）
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_technology_rd_super_deduction
+    applicable_industries: [technology]
+    applicable_taxpayer_types: [general_vat]
+    params: {}
+    description: 研发费用加计扣除应归集到研发支出
+    category: industry_tax
+
+  L2-IND-TEC-S-006:
+    name: 科技公司小规模研发费
+    layer: L2
+    enabled: true
+    default_severity: LOW
+    function: check_technology_small_scale_rd
+    applicable_industries: [technology]
+    applicable_taxpayer_types: [small_scale_vat]
+    params: {}
+    description: 小规模无加计扣除但仍应规范归集
+    category: industry_tax

@@ -1,0 +1,244 @@
+"""检查编排器
+
+负责：
+1. 加载组合配置（combinations）
+2. 按组合过滤出启用的规则
+3. 调用 L1 / L2 / L3 / SV 规则的 check 函数
+4. 应用豁免
+5. 计算评分
+6. 生成完整报告
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .config import (
+    get_combination,
+    load_account_aliases,
+    load_combinations,
+    load_l1_rules,
+    load_l2_industry_rules,
+    load_l2_tax_rules,
+    load_l3_rules,
+    load_strict_vouchers,
+    load_thresholds,
+)
+from .exemption import ExemptionStore, apply_exemptions, filter_disabled_rules
+from .importer import BalanceAccount, VoucherLine
+from .models import Finding
+from .report_enhancer import Report, build_report
+from .rule_adapters import RULE_ADAPTERS
+from .rules_l3 import run_l3_checks
+from .scorer import ScoreBreakdown
+from .strict_vouchers import check_strict_vouchers
+
+
+# 规则函数注册表 - 来自 rule_adapters
+RULE_REGISTRY: dict[str, Any] = RULE_ADAPTERS
+
+
+@dataclass
+class CheckerResult:
+    """检查结果"""
+    findings: list[Finding]
+    findings_active: list[Finding]
+    findings_exempted: list[Finding]
+    score: ScoreBreakdown
+    report: Report
+    combination: dict[str, Any]
+    enabled_rule_ids: list[str] = field(default_factory=list)
+
+
+def run_combined_checks(
+    lines: list[VoucherLine],
+    industry: str,
+    taxpayer_type: str,
+    accounting_standard: str = "enterprise_standard",
+    balance_accounts: list[BalanceAccount] | None = None,
+    history_lines: list[VoucherLine] | None = None,
+    exemption_store: ExemptionStore | None = None,
+    alias: dict[str, str] | None = None,
+    thresholds: dict[str, Any] | None = None,
+    enabled_layers: list[str] | None = None,
+) -> CheckerResult:
+    """主入口：运行一次完整的凭证检查"""
+    layer_set = {layer.upper() for layer in (enabled_layers if enabled_layers is not None else ["L1", "L2", "L3"])}
+    combination = get_combination(industry, taxpayer_type)
+    if not combination:
+        all_combos = load_combinations()
+        combinations_list = all_combos.get("combinations", [])
+        combination = combinations_list[0] if combinations_list else {}
+
+    enabled_rule_ids: list[str] = combination.get("enabled_rule_ids", [])
+    severity_overrides: dict[str, str] = combination.get("severity_overrides", {})
+    l3_enabled: bool = combination.get("l3_enabled", True)
+
+    thresholds = thresholds or load_thresholds()
+    alias = alias or load_account_aliases()
+
+    findings: list[Finding] = []
+
+    # L1 - 数据面规则
+    if "L1" in layer_set:
+        l1_rules_dict = load_l1_rules()
+        l1_rules = _iter_rules(l1_rules_dict)
+        for rule in l1_rules:
+            if rule["rule_id"] not in enabled_rule_ids:
+                continue
+            findings.extend(_run_rule(rule, lines, thresholds, alias))
+
+    # L2 - 行业 + 税务
+    if "L2" in layer_set:
+        l2_industry_dict = load_l2_industry_rules()
+        l2_tax_dict = load_l2_tax_rules()
+        l2_rules = _iter_rules(l2_industry_dict) + _iter_rules(l2_tax_dict)
+        for rule in l2_rules:
+            if rule["rule_id"] not in enabled_rule_ids:
+                continue
+            findings.extend(_run_rule(rule, lines, thresholds, alias))
+
+    # L3 - 推理（如果开启）
+    if "L3" in layer_set and l3_enabled and balance_accounts:
+        l3_rules_dict = load_l3_rules()
+        l3_rules = _iter_rules(l3_rules_dict)
+        if l3_rules:
+            findings.extend(
+                run_l3_checks(
+                    lines,
+                    accounts=balance_accounts,
+                    history_lines=history_lines,
+                    config=l3_rules[0].get("params", {}),
+                    industry=industry,
+                )
+            )
+
+    # 应用严重等级覆盖
+    for f in findings:
+        if f.rule_id in severity_overrides:
+            f.severity = severity_overrides[f.rule_id]  # type: ignore[assignment]
+
+    # SV - 行业刚性凭证
+    if "L2" in layer_set:
+        sv_findings = check_strict_vouchers(lines, industry, taxpayer_type)
+        findings.extend(sv_findings)
+
+    # 应用豁免
+    if exemption_store is not None:
+        context = {
+            "industry": industry,
+            "taxpayer_type": taxpayer_type,
+            "accounting_standard": accounting_standard,
+        }
+        active, exempted = apply_exemptions(findings, exemption_store, context)
+    else:
+        active, exempted = findings, []
+
+    # 构造报告
+    from .importer import ImportResult
+
+    import_result = ImportResult(
+        lines=lines,
+        import_errors=[],
+        mapped_columns={},
+        source_files=list({ln.source_file for ln in lines}),
+    )
+
+    report = build_report(
+        import_result=import_result,
+        findings=active,
+        client={
+            "industry": industry,
+            "taxpayer_type": taxpayer_type,
+            "accounting_standard": accounting_standard,
+        },
+        enabled_rule_count=len(enabled_rule_ids),
+        total_rule_count=len(enabled_rule_ids) + 10,
+        has_history=bool(history_lines),
+        metadata={"combination_id": combination.get("id", "")},
+    )
+
+    return CheckerResult(
+        findings=findings,
+        findings_active=active,
+        findings_exempted=exempted,
+        score=report.score,
+        report=report,
+        combination=combination,
+        enabled_rule_ids=enabled_rule_ids,
+    )
+
+
+def _run_rule(
+    rule: dict[str, Any],
+    lines: list[VoucherLine],
+    thresholds: dict[str, Any],
+    alias: dict[str, str],
+) -> list[Finding]:
+    """运行单条规则"""
+    func_name = rule.get("function")
+    func = RULE_REGISTRY.get(func_name)
+    if not func:
+        return []
+
+    layer = rule.get("layer", "L1").lower().replace("-", "_")
+    params = rule.get("params", {})
+    merged_params = _merge_threshold(params, thresholds, layer, rule["rule_id"])
+
+    try:
+        return func(lines, merged_params, alias)
+    except TypeError as exc:
+        # 兼容不同的函数签名
+        if "alias" in str(exc):
+            return func(lines, merged_params)
+        raise
+
+
+def _iter_rules(rules_data: Any) -> list[dict[str, Any]]:
+    """统一的规则迭代器
+
+    兼容：
+    - 列表结构 [{rule_id: ...}, ...]
+    - 字典结构 {rule_id: {...}, ...}
+    - 包裹在 {rules: [...]}/{rules: {...}} 里的结构
+    """
+    if not rules_data:
+        return []
+    if isinstance(rules_data, list):
+        return [r for r in rules_data if isinstance(r, dict)]
+    if isinstance(rules_data, dict):
+        # 取 rules 包裹
+        if "rules" in rules_data and isinstance(rules_data["rules"], (list, dict)):
+            return _iter_rules(rules_data["rules"])
+        # 直接 {rule_id: {...}}
+        out: list[dict[str, Any]] = []
+        for key, value in rules_data.items():
+            if isinstance(value, dict):
+                v = dict(value)
+                v.setdefault("rule_id", key)
+                out.append(v)
+        return out
+    return []
+
+
+def _merge_threshold(
+    params: dict[str, Any],
+    thresholds: dict[str, Any],
+    layer: str,
+    rule_id: str,
+) -> dict[str, Any]:
+    """合并规则 params 和全局 thresholds"""
+    merged = dict(params)
+    layer_cfg = thresholds.get(layer, {})
+    if not isinstance(layer_cfg, dict):
+        return merged
+    # 尝试不同的 key 命名
+    for key in (rule_id.lower(), rule_id.lower().replace("-", "_")):
+        rule_cfg = layer_cfg.get(key, {})
+        if isinstance(rule_cfg, dict):
+            for k, v in rule_cfg.items():
+                if k not in merged:
+                    merged[k] = v
+            break
+    return merged

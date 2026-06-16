@@ -1,0 +1,108 @@
+# L1 数据面规则配置
+
+rules:
+  # ============================================================
+  # L1-001 凭证号连续性
+  # ============================================================
+  L1-001:
+    name: 凭证号连续性检查
+    layer: L1
+    enabled: true
+    default_severity: LOW  # 团队方案：降为 LOW
+    function: check_voucher_sequence
+    params:
+      gap_threshold: 1  # 间隔 > 1 触发
+      exemption_keywords: ["作废", "红字冲销"]
+    description: 检查凭证号序列是否存在跳号或缺号
+    category: data_quality
+
+  # L1-001R 凭证号非连续重复
+  L1-001R:
+    name: 凭证号非连续重复检查
+    layer: L1
+    enabled: true
+    default_severity: MEDIUM
+    function: check_non_contiguous_voucher_no
+    params: {}
+    description: 同一凭证号在文件中分散出现
+    category: data_quality
+
+  # ============================================================
+  # L1-002 凭证日期顺序
+  # ============================================================
+  L1-002:
+    name: 凭证日期顺序检查
+    layer: L1
+    enabled: true
+    default_severity: LOW  # 团队方案：降为 LOW
+    function: check_voucher_date_order
+    params:
+      same_month_only: true  # 只检查同月内倒挂
+    description: 后一凭证日期早于前一凭证日期
+    category: data_quality
+
+  # L1-002D 同一凭证日期一致性
+  L1-002D:
+    name: 同一凭证日期一致性检查
+    layer: L1
+    enabled: true
+    default_severity: MEDIUM
+    function: check_same_voucher_date_consistency
+    params: {}
+    description: 同一凭证号下存在多个日期
+    category: data_quality
+
+  # ============================================================
+  # L1-003 借贷平衡
+  # ============================================================
+  L1-003:
+    name: 借贷平衡检查
+    layer: L1
+    enabled: true
+    default_severity: HIGH  # 不可降级
+    function: check_debit_credit_balance
+    params:
+      tolerance: 0.01
+    description: 单张凭证借贷差额 > 0.01
+    category: data_quality
+
+  # ============================================================
+  # L1-004 单行分录
+  # ============================================================
+  L1-004:
+    name: 分录行数检查
+    layer: L1
+    enabled: true
+    default_severity: LOW
+    function: check_single_line_voucher
+    params:
+      amount_threshold: 100000  # 10 万以下告警
+    description: 单张凭证只有 1 行分录
+    category: data_quality
+
+  # ============================================================
+  # L1-005 摘要完整性
+  # ============================================================
+  L1-005:
+    name: 摘要完整性检查
+    layer: L1
+    enabled: true
+    default_severity: LOW  # 团队方案：降为 LOW
+    function: check_summary_completeness
+    params:
+      empty_ratio_threshold: 0.30  # 团队方案：30% 阈值
+    description: 空摘要行占比超过阈值
+    category: data_quality
+
+  # ============================================================
+  # L1-006 金额方向
+  # ============================================================
+  L1-006:
+    name: 分录金额方向检查
+    layer: L1
+    enabled: true
+    default_severity: MEDIUM
+    function: check_amount_direction
+    params: {}
+    description: 分录金额方向异常（借贷均为 0 或同时非 0）
+    category: data_quality

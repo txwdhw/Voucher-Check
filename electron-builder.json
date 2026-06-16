@@ -1,0 +1,50 @@
+{
+  "appId": "com.team.voucher-checker",
+  "productName": "凭证检查智能体",
+  "copyright": "Copyright © 2026 团队自用版",
+  "asar": true,
+  "directories": {
+    "output": "release/${version}",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist-electron/**/*",
+    "dist-renderer/**/*",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "dist/voucher-engine",
+      "to": "engine",
+      "filter": ["**/*"]
+    }
+  ],
+  "win": {
+    "target": [
+      { "target": "nsis", "arch": ["x64"] }
+    ],
+    "artifactName": "${productName}-${version}-setup.${ext}",
+    "signingHashAlgorithms": ["sha256"],
+    "publisherName": "Team Internal"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "凭证检查智能体",
+    "include": "build/installer.nsh"
+  },
+  "mac": {
+    "target": "dmg",
+    "category": "public.app-category.business",
+    "artifactName": "${productName}-${version}-${arch}.${ext}"
+  },
+  "linux": {
+    "target": ["AppImage"],
+    "category": "Office",
+    "artifactName": "${productName}-${version}.${ext}"
+  },
+  "publish": null
+}

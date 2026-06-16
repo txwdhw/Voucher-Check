@@ -1,0 +1,914 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date
+import calendar
+from typing import Iterable
+
+from .importer import VoucherLine
+from .models import Finding
+
+
+TAX_EXEMPT_KEYWORDS = ("免税", "不征税", "零税率", "出口", "简易计税")
+REVENUE_KEYWORDS = ("主营业务收入", "其他业务收入", "销售收入", "营业收入", "服务收入")
+VAT_DETAIL_KEYWORDS = ("进项税额", "销项税额", "进项税额转出", "已交税金", "减免税款", "出口退税")
+VAT_ACCOUNT_KEYWORDS = ("应交税费", "应交增值税", "未交增值税", "销项税额", "简易计税")
+SMALL_SCALE_VAT_ACCOUNT_KEYWORDS = ("应交税费", "应交增值税", "未交增值税")
+TAX_SETTLEMENT_KEYWORDS = ("结转", "缴纳", "缴税", "已交", "减免", "转出未交", "未交增值税")
+REDUCED_RATE_KEYWORDS = ("减按1%", "减按 1%", "1%征收率", "1% 征收率", "按1%", "按 1%")
+TAX_EXEMPT_SUPPORT_KEYWORDS = ("营业外收入", "其他收益", "政府补助", "减免税款", "应交税费", "减免")
+PRODUCTION_COST_KEYWORDS = ("生产成本", "制造费用", "原材料", "库存商品", "主营业务成本")
+RETAIL_COST_KEYWORDS = ("库存商品", "主营业务成本", "商品进销差价", "发出商品")
+RETAIL_COLLECTION_KEYWORDS = ("库存现金", "现金", "银行存款", "POS", "微信", "支付宝", "收银", "银联")
+RETAIL_GIFT_CARD_KEYWORDS = ("购物卡", "储值卡", "充值卡", "会员卡", "预付卡")
+RETAIL_ALLOWANCE_KEYWORDS = ("销售折让", "折让", "折扣", "退货", "退款", "红字")
+ADVANCE_RECEIPT_KEYWORDS = ("预收账款", "合同负债", "预收款")
+RECEIVABLE_OR_CASH_KEYWORDS = ("应收账款", "银行存款", "库存现金", "现金", "微信", "支付宝", "POS")
+CONSTRUCTION_ACCOUNT_KEYWORDS = ("工程施工", "工程结算", "合同履约成本", "合同结算", "机械作业")
+BUSINESS_ENTITY_CORPORATE_KEYWORDS = ("主营业务收入", "主营业务成本", "本年利润", "利润分配", "所得税费用")
+SMALL_BUSINESS_UNCOMMON_KEYWORDS = ("公允价值变动损益", "其他综合收益", "递延所得税资产", "递延所得税负债")
+
+
+def run_l2_checks(
+    lines: list[VoucherLine],
+    industry: str,
+    taxpayer_type: str,
+    accounting_standard: str,
+) -> list[Finding]:
+    findings: list[Finding] = []
+    findings.extend(check_small_scale_vat_detail_accounts(lines, taxpayer_type))
+    findings.extend(check_small_scale_output_tax_account(lines, taxpayer_type))
+    findings.extend(check_small_scale_price_tax_combined(lines, taxpayer_type))
+    findings.extend(check_small_scale_reduced_rate_eligibility(lines, taxpayer_type))
+    findings.extend(check_small_scale_filing_period(lines, taxpayer_type))
+    findings.extend(check_small_scale_quarterly_filing(lines, taxpayer_type))
+    findings.extend(check_small_scale_tax_exempt(lines, taxpayer_type))
+    findings.extend(check_general_vat_revenue_without_output_tax(lines, taxpayer_type))
+    findings.extend(check_non_vat_subject_uses_vat_accounts(lines, taxpayer_type))
+    findings.extend(check_manufacturing_cost_chain(lines, industry))
+    findings.extend(check_retail_cost_chain(lines, industry))
+    findings.extend(check_non_construction_project_accounts(lines, industry))
+    findings.extend(check_business_entity_accounting_standard(lines, accounting_standard))
+    findings.extend(check_small_business_accounting_standard(lines, accounting_standard))
+    return findings
+
+
+def check_small_scale_vat_detail_accounts(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    suspicious_lines = [line for line in lines if contains_any(line.account_name, VAT_DETAIL_KEYWORDS)]
+    findings: list[Finding] = []
+    for index, line in enumerate(suspicious_lines, start=1):
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-001-{index:03d}",
+                rule_id="L2-001",
+                rule_name="小规模纳税人增值税明细科目检查",
+                title="小规模纳税人使用了一般纳税人口径的进销项明细科目",
+                layer="L2",
+                severity="HIGH",
+                status="review_required",
+                voucher_no=line.voucher_no,
+                voucher_date=line.voucher_date,
+                account_name=line.account_name,
+                amount=max(abs(line.debit_amount), abs(line.credit_amount)),
+                evidence=[f"凭证 {line.voucher_no} 第 {line.row_no} 行科目为「{line.account_name}」。"],
+                calculation="客户纳税人类型为小规模纳税人，但科目名称包含进项税额、销项税额等一般纳税人常用明细。",
+                recommendation="复核客户纳税人资格和科目设置。小规模纳税人通常不按进项税额、销项税额分设明细；如期间已转为一般纳税人，应调整客户基础信息或拆分检查期间。",
+                requires_human_review=True,
+                source_refs=source_refs([line]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_revenue_without_output_tax(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        revenue_lines = [
+            line
+            for line in voucher_lines
+            if line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+        ]
+        if not revenue_lines:
+            continue
+        if contains_any(join_text(voucher_lines), TAX_EXEMPT_KEYWORDS):
+            continue
+        if any(contains_any(line.account_name, VAT_ACCOUNT_KEYWORDS) for line in voucher_lines):
+            continue
+
+        first_line = revenue_lines[0]
+        revenue_amount = round(sum(line.credit_amount for line in revenue_lines), 2)
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-002-{index:03d}",
+                rule_id="L2-002",
+                rule_name="一般纳税人收入凭证销项税匹配检查",
+                title="一般纳税人确认收入时未在同张凭证识别到增值税销项或应交税费科目",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                amount=revenue_amount,
+                evidence=[f"凭证 {voucher_no} 存在贷方收入 {revenue_amount:,.2f}，但同张凭证未识别到应交税费、销项税额或简易计税相关科目。"],
+                calculation="收入贷方发生额 > 0，且同凭证税费科目命中数 = 0；摘要未命中免税、不征税、零税率、出口、简易计税等排除关键词。",
+                recommendation="结合发票、合同和纳税申报口径复核。若属于免税、不征税、零税率、出口或简易计税业务，应在摘要或辅助资料中补充依据；若为正常应税销售，需确认是否漏记销项税额。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines),
+            )
+        )
+    return findings
+
+
+def check_small_scale_output_tax_account(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    suspicious_lines = [line for line in lines if "销项税额" in line.account_name]
+    findings: list[Finding] = []
+    for index, line in enumerate(suspicious_lines, start=1):
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-S-002-{index:03d}",
+                rule_id="L2-TAX-S-002",
+                rule_name="小规模销项税科目错用",
+                title="小规模纳税人使用了销项税额明细科目",
+                layer="L2",
+                severity="HIGH",
+                status="review_required",
+                voucher_no=line.voucher_no,
+                voucher_date=line.voucher_date,
+                account_name=line.account_name,
+                amount=max(abs(line.debit_amount), abs(line.credit_amount)),
+                evidence=[f"凭证 {line.voucher_no} 第 {line.row_no} 行科目为「{line.account_name}」。"],
+                calculation="客户纳税人类型为小规模纳税人，但科目名称包含「销项税额」明细。",
+                recommendation="复核科目体系是否误用一般纳税人口径。小规模纳税人通常使用「应交税费-应交增值税」，不应分设销项税额明细。",
+                requires_human_review=True,
+                source_refs=source_refs([line]),
+            )
+        )
+    return findings
+
+
+def check_small_scale_price_tax_combined(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        revenue_lines = [
+            line
+            for line in voucher_lines
+            if line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+        ]
+        if not revenue_lines:
+            continue
+        tax_lines = [
+            line
+            for line in voucher_lines
+            if line.credit_amount > 0 and contains_any(line.account_name, SMALL_SCALE_VAT_ACCOUNT_KEYWORDS)
+        ]
+        if not tax_lines:
+            continue
+        if any("销项税额" in line.account_name for line in tax_lines):
+            continue
+
+        revenue_amount = round(sum(line.credit_amount for line in revenue_lines), 2)
+        tax_amount = round(sum(line.credit_amount for line in tax_lines), 2)
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-S-003-{index:03d}",
+                rule_id="L2-TAX-S-003",
+                rule_name="小规模价税合并复核",
+                title="小规模收入凭证存在收入与增值税分列线索",
+                layer="L2",
+                severity="INFO",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=revenue_lines[0].voucher_date,
+                account_name=revenue_lines[0].account_name,
+                amount=revenue_amount,
+                evidence=[
+                    f"凭证 {voucher_no} 同时存在贷方收入 {revenue_amount:,.2f} 和贷方应交增值税相关金额 {tax_amount:,.2f}。"
+                ],
+                calculation="小规模纳税人收入通常按价税合计确认；凭证中若将收入与应交增值税分列，需要结合发票、合同和企业核算政策复核。",
+                recommendation="复核该凭证是否按小规模价税合计口径入账。若企业内部先分离税额再结转，应保留发票和计税依据；若误按一般纳税人口径处理，应调整收入与税费确认方式。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_small_scale_reduced_rate_eligibility(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    findings: list[Finding] = []
+    ineligible_keywords = ("不动产销售", "不动产租赁", "建筑", "鉴证咨询", "娱乐", "转让土地使用权")
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        if not contains_any(text, REDUCED_RATE_KEYWORDS):
+            continue
+        matched = [keyword for keyword in ineligible_keywords if keyword in text]
+        if not matched:
+            continue
+        first_line = voucher_lines[0]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-S-004-{index:03d}",
+                rule_id="L2-TAX-S-004",
+                rule_name="小规模 1% 征收率适用性复核",
+                title="减按 1% 线索同时命中需复核的业务类型",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[f"凭证 {voucher_no} 摘要或科目命中减按 1% 线索，并命中业务关键词：{', '.join(matched)}。"],
+                calculation="凭证文本同时包含减按 1%/1% 征收率线索和特定业务类型关键词；该判断只能提示复核，最终适用性需以当期政策、发票和申报表为准。",
+                recommendation="复核业务实质、发票税率/征收率和当期小规模税收优惠政策。若该业务确可适用减按政策，应在底稿中保留政策依据和发票证据。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_small_scale_filing_period(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+    if not _has_small_scale_vat_activity(lines):
+        return []
+
+    latest = _latest_voucher_date(lines)
+    if latest is None or latest.day != calendar.monthrange(latest.year, latest.month)[1]:
+        return []
+    if _has_tax_settlement(lines):
+        return []
+
+    activity_lines = _small_scale_vat_activity_lines(lines)
+    return [
+        Finding(
+            finding_id="F-L2-TAX-S-005-001",
+            rule_id="L2-TAX-S-005",
+            rule_name="小规模增值税申报口径复核",
+            title="月末存在应交增值税活动但未识别到结转或缴纳线索",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            voucher_date=latest.isoformat(),
+            account_name=activity_lines[0].account_name if activity_lines else None,
+            evidence=[f"检查期间最晚凭证日期为 {latest.isoformat()}，且存在应交增值税相关发生额，但未命中结转、缴纳、减免等处理关键词。"],
+            calculation="最晚凭证日为自然月末；应交增值税相关科目发生额 > 0；全量凭证文本未命中结转/缴纳/减免处理线索。",
+            recommendation="复核导出期间是否包含月末税费处理凭证，并与增值税申报表核对。若为季度申报且月末不做处理，可将本条作为提示或设置豁免。",
+            requires_human_review=True,
+            source_refs=source_refs(activity_lines[:10]),
+        )
+    ]
+
+
+def check_small_scale_quarterly_filing(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+    if not _has_small_scale_vat_activity(lines):
+        return []
+
+    latest = _latest_voucher_date(lines)
+    if latest is None:
+        return []
+    is_quarter_end = latest.month in (3, 6, 9, 12) and latest.day == calendar.monthrange(latest.year, latest.month)[1]
+    if not is_quarter_end or _has_tax_settlement(lines):
+        return []
+
+    activity_lines = _small_scale_vat_activity_lines(lines)
+    return [
+        Finding(
+            finding_id="F-L2-TAX-S-006-001",
+            rule_id="L2-TAX-S-006",
+            rule_name="小规模季度申报合规复核",
+            title="季度末存在应交增值税活动但未识别到季度结转或缴纳线索",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            voucher_date=latest.isoformat(),
+            account_name=activity_lines[0].account_name if activity_lines else None,
+            evidence=[f"检查期间最晚凭证日期为季度末 {latest.isoformat()}，存在应交增值税相关发生额，但未命中结转、缴纳、减免等处理关键词。"],
+            calculation="最晚凭证日为自然季度末；应交增值税相关科目发生额 > 0；全量凭证文本未命中季度税费处理线索。",
+            recommendation="复核季度申报表、缴税凭证和账务结转凭证是否已纳入本次检查。若凭证导出未覆盖申报处理日，应补充后重跑或在报告中说明范围限制。",
+            requires_human_review=True,
+            source_refs=source_refs(activity_lines[:10]),
+        )
+    ]
+
+
+def check_small_scale_tax_exempt(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        if not contains_any(text, ("免税", "小微", "月10万", "季30万")):
+            continue
+        has_revenue_line = any(
+            line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+            for line in voucher_lines
+        )
+        if not has_revenue_line:
+            continue
+        if contains_any(text, TAX_EXEMPT_SUPPORT_KEYWORDS):
+            continue
+        first_line = voucher_lines[0]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-S-008-{index:03d}",
+                rule_id="L2-TAX-S-008",
+                rule_name="小规模免税项目复核",
+                title="免税收入线索缺少税费或减免处理说明",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[f"凭证 {voucher_no} 命中免税/小微/月10万/季30万等关键词并存在收入贷方，但未识别到营业外收入、其他收益、政府补助、减免税款或应交税费说明。"],
+                calculation="凭证文本存在免税线索和收入确认线索，但缺少税费减免、补助或申报处理相关科目/摘要证据。",
+                recommendation="结合增值税申报表、免税政策依据和发票信息复核。若确属小规模免税收入，应在摘要或底稿中补充免税依据和税费处理说明。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_non_vat_subject_uses_vat_accounts(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    if taxpayer_type != "non_vat":
+        return []
+
+    suspicious_lines = [line for line in lines if contains_any(line.account_name, VAT_ACCOUNT_KEYWORDS)]
+    if not suspicious_lines:
+        return []
+
+    sample = suspicious_lines[:10]
+    return [
+        Finding(
+            finding_id="F-L2-003-001",
+            rule_id="L2-003",
+            rule_name="非增值税主体税费科目检查",
+            title="非增值税纳税主体出现增值税相关科目",
+            layer="L2",
+            severity="HIGH",
+            status="review_required",
+            account_name=sample[0].account_name,
+            evidence=[f"识别到 {len(suspicious_lines)} 行增值税相关科目，示例行号：{row_list(sample)}。"],
+            calculation="客户纳税人类型为非增值税纳税主体，但科目名称命中应交税费、应交增值税、销项税额等关键词。",
+            recommendation="复核客户基础信息是否选择错误，或确认该主体是否实际存在应税业务、代扣代缴、历史税款清缴等特殊情形。",
+            requires_human_review=True,
+            source_refs=source_refs(sample),
+        )
+    ]
+
+
+def check_manufacturing_cost_chain(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry != "manufacturing" or not has_revenue(lines):
+        return []
+    if any(contains_any(line.account_name, PRODUCTION_COST_KEYWORDS) for line in lines):
+        return []
+
+    revenue_lines = [line for line in lines if contains_any(line.account_name, REVENUE_KEYWORDS)]
+    return [
+        Finding(
+            finding_id="F-L2-004-001",
+            rule_id="L2-004",
+            rule_name="制造业收入成本链条检查",
+            title="制造业账套存在收入但未识别到生产、存货或主营业务成本科目",
+            layer="L2",
+            severity="MEDIUM",
+            status="review_required",
+            account_name=revenue_lines[0].account_name if revenue_lines else None,
+            evidence=["当前期间存在收入类科目，但未识别到生产成本、制造费用、原材料、库存商品或主营业务成本等制造业成本链条科目。"],
+            calculation="行业 = 制造业；收入类科目命中数 > 0；制造业成本链条科目命中数 = 0。",
+            recommendation="复核凭证导出范围是否完整。若本期有销售，通常应能追溯存货、生产成本归集或成本结转；若仅导出了部分凭证，应补充成本、存货和结转凭证后重跑检查。",
+            requires_human_review=True,
+            source_refs=source_refs(revenue_lines[:10]),
+        )
+    ]
+
+
+def check_retail_cost_chain(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry != "retail" or not has_revenue(lines):
+        return []
+    if any(contains_any(line.account_name, RETAIL_COST_KEYWORDS) for line in lines):
+        return []
+
+    revenue_lines = [line for line in lines if contains_any(line.account_name, REVENUE_KEYWORDS)]
+    return [
+        Finding(
+            finding_id="F-L2-005-001",
+            rule_id="L2-005",
+            rule_name="零售业收入成本链条检查",
+            title="零售业账套存在收入但未识别到库存商品或销售成本科目",
+            layer="L2",
+            severity="MEDIUM",
+            status="review_required",
+            account_name=revenue_lines[0].account_name if revenue_lines else None,
+            evidence=["当前期间存在收入类科目，但未识别到库存商品、主营业务成本、商品进销差价或发出商品等零售业成本链条科目。"],
+            calculation="行业 = 零售业；收入类科目命中数 > 0；零售业成本链条科目命中数 = 0。",
+            recommendation="复核是否漏导库存和成本结转凭证。若采用月末集中结转成本，应确认检查期间包含月末结转凭证。",
+            requires_human_review=True,
+            source_refs=source_refs(revenue_lines[:10]),
+        )
+    ]
+
+
+def check_retail_gift_card(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry != "retail":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        if not contains_any(text, RETAIL_GIFT_CARD_KEYWORDS):
+            continue
+        has_advance_credit = any(
+            line.credit_amount > 0 and contains_any(line.account_name, ADVANCE_RECEIPT_KEYWORDS)
+            for line in voucher_lines
+        )
+        if has_advance_credit:
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-RTL-004-{index:03d}",
+                rule_id="L2-IND-RTL-004",
+                rule_name="零售业购物卡/预收账款检查",
+                title="购物卡或储值卡业务未识别到预收账款/合同负债贷方",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                account_name=next((line.account_name for line in voucher_lines), ""),
+                evidence=[f"凭证 {voucher_no} 摘要或科目命中购物卡/储值卡/充值卡关键词，但同凭证未识别到预收账款或合同负债贷方。"],
+                calculation="购物卡、储值卡或充值卡收款通常不应立即确认为销售收入，应先计入预收账款或合同负债。",
+                recommendation="复核该业务是否为发卡/充值环节。若是，应确认是否需要贷记预收账款或合同负债；若已消费核销，应在摘要中说明核销依据。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_retail_cash_pos(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry != "retail":
+        return []
+
+    findings: list[Finding] = []
+    retail_scene_keywords = ("门店", "零售", "收银", "POS", "微信", "支付宝", "银联")
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        has_retail_revenue = any(
+            line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+            for line in voucher_lines
+        )
+        if not has_retail_revenue or not contains_any(text, retail_scene_keywords):
+            continue
+        has_collection_debit = any(
+            line.debit_amount > 0 and contains_any(line.account_name, RETAIL_COLLECTION_KEYWORDS)
+            for line in voucher_lines
+        )
+        if has_collection_debit:
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-RTL-005-{index:03d}",
+                rule_id="L2-IND-RTL-005",
+                rule_name="零售业现金/POS 收款识别",
+                title="零售收款场景未识别到现金、银行或第三方支付借方",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                account_name=next((line.account_name for line in voucher_lines if contains_any(line.account_name, REVENUE_KEYWORDS)), ""),
+                evidence=[f"凭证 {voucher_no} 命中门店/零售/收银/POS/微信/支付宝等零售收款关键词，并存在收入贷方，但未识别到现金、银行存款或第三方支付借方。"],
+                calculation="零售收款凭证通常应有库存现金、银行存款、POS、微信或支付宝等收款科目借方。",
+                recommendation="复核是否漏记收款科目，或该凭证是否只是收入结转、平台挂账而非实际收款。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_retail_sales_allowance(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry != "retail":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        if not contains_any(text, RETAIL_ALLOWANCE_KEYWORDS):
+            continue
+        has_counterparty = any(contains_any(line.account_name, RECEIVABLE_OR_CASH_KEYWORDS) for line in voucher_lines)
+        if has_counterparty:
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-RTL-S-006-{index:03d}",
+                rule_id="L2-IND-RTL-S-006",
+                rule_name="零售业小规模销售折让检查",
+                title="销售折让/退货凭证未识别到应收或收款冲减科目",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=voucher_no,
+                account_name=next((line.account_name for line in voucher_lines), ""),
+                evidence=[f"凭证 {voucher_no} 摘要或科目命中销售折让、折扣、退货、退款或红字关键词，但未识别到应收账款、银行存款、现金或第三方支付科目。"],
+                calculation="销售折让或退货通常需要冲减应收、银行、现金或第三方支付往来。",
+                recommendation="复核是否漏记客户退款/应收冲减分录；若是仅内部价格调整，应补充摘要说明业务背景。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_non_construction_project_accounts(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    if industry == "construction":
+        return []
+
+    suspicious_lines = [line for line in lines if contains_any(line.account_name, CONSTRUCTION_ACCOUNT_KEYWORDS)]
+    if not suspicious_lines:
+        return []
+
+    sample = suspicious_lines[:10]
+    return [
+        Finding(
+            finding_id="F-L2-006-001",
+            rule_id="L2-006",
+            rule_name="行业科目口径匹配检查",
+            title="非建筑施工行业出现工程施工或合同结算类科目",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            account_name=sample[0].account_name,
+            evidence=[f"当前行业为 {industry}，但识别到工程施工、工程结算、合同履约成本或合同结算类科目，示例行号：{row_list(sample)}。"],
+            calculation="行业 != construction，且科目名称命中建筑施工或项目履约成本关键词。",
+            recommendation="复核行业标签是否选择正确。若客户确有工程项目、装修安装或长期履约业务，可保留；否则需关注科目体系是否沿用旧账套或归类不当。",
+            requires_human_review=True,
+            source_refs=source_refs(sample),
+        )
+    ]
+
+
+def check_business_entity_accounting_standard(lines: list[VoucherLine], accounting_standard: str) -> list[Finding]:
+    if accounting_standard != "business_entity_standard":
+        return []
+
+    suspicious_lines = [line for line in lines if contains_any(line.account_name, BUSINESS_ENTITY_CORPORATE_KEYWORDS)]
+    if not suspicious_lines:
+        return []
+
+    sample = suspicious_lines[:10]
+    return [
+        Finding(
+            finding_id="F-L2-007-001",
+            rule_id="L2-007",
+            rule_name="事业单位会计制度科目口径检查",
+            title="事业单位账套出现企业利润表口径科目",
+            layer="L2",
+            severity="MEDIUM",
+            status="review_required",
+            account_name=sample[0].account_name,
+            evidence=[f"会计准则/制度为事业单位会计制度，但识别到主营业务收入、主营业务成本、本年利润、利润分配或所得税费用等企业会计科目，示例行号：{row_list(sample)}。"],
+            calculation="会计准则/制度 = business_entity_standard，且科目名称命中企业损益或利润分配科目关键词。",
+            recommendation="复核客户适用制度。若客户实际为企业法人，应修改客户基础信息；若确为事业单位，应确认科目映射是否使用了企业账套模板。",
+            requires_human_review=True,
+            source_refs=source_refs(sample),
+        )
+    ]
+
+
+def check_small_business_accounting_standard(lines: list[VoucherLine], accounting_standard: str) -> list[Finding]:
+    if accounting_standard != "small_business_standard":
+        return []
+
+    suspicious_lines = [line for line in lines if contains_any(line.account_name, SMALL_BUSINESS_UNCOMMON_KEYWORDS)]
+    if not suspicious_lines:
+        return []
+
+    sample = suspicious_lines[:10]
+    return [
+        Finding(
+            finding_id="F-L2-008-001",
+            rule_id="L2-008",
+            rule_name="小企业会计准则科目口径检查",
+            title="小企业会计准则账套出现复杂准则口径科目",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            account_name=sample[0].account_name,
+            evidence=[f"识别到公允价值变动损益、其他综合收益、递延所得税等复杂准则口径科目，示例行号：{row_list(sample)}。"],
+            calculation="会计准则/制度 = small_business_standard，且科目名称命中企业会计准则下更常见的复杂计量科目。",
+            recommendation="复核客户是否仍适用小企业会计准则。若确需使用复杂金融资产、公允价值或递延所得税处理，应考虑调整适用准则或在报告中单独说明。",
+            requires_human_review=True,
+            source_refs=source_refs(sample),
+        )
+    ]
+
+
+def group_by_voucher(lines: list[VoucherLine]) -> dict[str, list[VoucherLine]]:
+    grouped: dict[str, list[VoucherLine]] = defaultdict(list)
+    for line in lines:
+        grouped[line.voucher_no].append(line)
+    return dict(grouped)
+
+
+# 行业新增的检查函数
+def check_manufacturing_inventory(
+    lines: list[VoucherLine],
+    params: dict | None = None,
+    alias: dict | None = None,
+) -> list[Finding]:
+    """制造业：存货与生产成本链条检查
+
+    识别原材料/库存商品/生产成本之间的逻辑漏洞：
+    - 期末仍有大额原材料，但本期未识别到领用或转出
+    - 期末仍有大额库存商品，但本期未识别到销售出库
+    """
+    findings: list[Finding] = []
+    if not lines:
+        return findings
+
+    inventory_keywords = ("原材料", "库存商品", "生产成本", "在产品")
+    material_lines = [ln for ln in lines if contains_any(ln.account_name, inventory_keywords)]
+    if not material_lines:
+        return findings
+
+    # 简化：按月统计借方和贷方
+    debit_total = sum(ln.debit_amount for ln in material_lines)
+    credit_total = sum(ln.credit_amount for ln in material_lines)
+    net = debit_total - credit_total
+
+    # 净借方过大 = 进了没出
+    if net > 100000 and credit_total == 0:
+        findings.append(
+            Finding(
+                finding_id="F-L2-IND-MFG-001",
+                rule_id="L2-IND-MFG-001",
+                rule_name="制造业存货链条检查",
+                title="存货/生产成本净借方大但无对应贷方",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                account_name="原材料/库存商品",
+                amount=net,
+                evidence=[
+                    f"制造业行业识别到存货类科目借方合计 {debit_total:,.2f}，贷方合计 {credit_total:,.2f}。",
+                ],
+                calculation=f"净借方 = 借方 {debit_total:,.2f} - 贷方 {credit_total:,.2f} = {net:,.2f}。",
+                recommendation="复核是否存在未结转生产成本、未结转库存商品销售成本或漏录领用出库。",
+                requires_human_review=True,
+                source_refs=source_refs(material_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_retail_promotion(
+    lines: list[VoucherLine],
+    params: dict | None = None,
+    alias: dict | None = None,
+) -> list[Finding]:
+    """零售业：促销折让检查
+
+    - 摘要中含"促销/折让/折扣"但没有对应销售费用或销售折扣科目
+    """
+    findings: list[Finding] = []
+    promotion_keywords = ("促销", "折让", "折扣", "满减", "买赠")
+    sales_expense_keywords = ("销售费用", "销售折扣", "销售折让", "商品进销差价")
+
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+        if not contains_any(text, promotion_keywords):
+            continue
+        if contains_any(text, sales_expense_keywords):
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-RTL-001-{index:03d}",
+                rule_id="L2-IND-RTL-001",
+                rule_name="零售促销折让凭证检查",
+                title="促销/折让凭证未识别到销售费用或销售折让科目",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                account_name=next((ln.account_name for ln in voucher_lines), ""),
+                evidence=[f"凭证 {voucher_no} 摘要含促销/折让/折扣/满减/买赠关键词，但未识别到销售费用或销售折让科目。"],
+                calculation="零售业行业下，促销类业务的折让/折扣应入销售费用或销售折让。",
+                recommendation="复核促销业务的科目选择。常见做法：折扣进销售费用，折让进销售折让。",
+                requires_human_review=False,
+                source_refs=source_refs(voucher_lines[:5]),
+            )
+        )
+    return findings
+
+
+def check_service_revenue_recognition(
+    lines: list[VoucherLine],
+    params: dict | None = None,
+    alias: dict | None = None,
+) -> list[Finding]:
+    """服务业：收入确认时点检查
+
+    - 摘要含"预收"或"已开票未确认"
+    - 收入科目贷方在服务期前
+    - 简化规则：跨期标志摘要集中告警
+    """
+    findings: list[Finding] = []
+    risk_keywords = ("预收", "已开票", "未确认", "未提供", "待摊")
+    for index, line in enumerate(lines, start=1):
+        if line.credit_amount <= 0:
+            continue
+        if not contains_any(line.account_name, REVENUE_KEYWORDS):
+            continue
+        if not contains_any(line.summary, risk_keywords):
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-SVC-001-{index:03d}",
+                rule_id="L2-IND-SVC-001",
+                rule_name="服务业收入确认时点检查",
+                title="服务收入确认时点可疑",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=line.voucher_no,
+                voucher_date=line.voucher_date,
+                account_name=line.account_name,
+                amount=line.credit_amount,
+                evidence=[f"行 {line.row_no} 摘要 {line.summary}，贷方 {line.credit_amount:,.2f}。"],
+                calculation="服务业应在服务已提供时确认收入，关键词提示提前确认风险。",
+                recommendation="复核服务期、合同条款、发票时点，确认是否应确认收入或计入合同负债/预收账款。",
+                requires_human_review=True,
+                source_refs=source_refs([line]),
+            )
+        )
+    return findings
+
+
+def check_construction_subcontract(
+    lines: list[VoucherLine],
+    params: dict | None = None,
+    alias: dict | None = None,
+) -> list[Finding]:
+    """建筑业：分包与合同结算检查
+
+    - 工程施工/合同结算科目借方大但未识别到分包结算/应付账款
+    """
+    findings: list[Finding] = []
+    keywords = ("工程施工", "合同结算", "合同履约成本")
+    subcontract_keywords = ("应付账款", "应付分包款", "预付账款")
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        if not any(contains_any(ln.account_name, keywords) for ln in voucher_lines):
+            continue
+        if any(contains_any(ln.account_name, subcontract_keywords) for ln in voucher_lines):
+            continue
+        text = join_text(voucher_lines)
+        if "分包" in text or "劳务" in text:
+            continue
+        # 仅在工程类借方金额较大时告警
+        debit_total = sum(ln.debit_amount for ln in voucher_lines)
+        if debit_total < 50000:
+            continue
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-IND-CON-001-{index:03d}",
+                rule_id="L2-IND-CON-001",
+                rule_name="建筑业分包结算检查",
+                title="工程类科目借方大但未识别到应付账款或分包款",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                account_name=next((ln.account_name for ln in voucher_lines if contains_any(ln.account_name, keywords)), ""),
+                amount=debit_total,
+                evidence=[f"凭证 {voucher_no} 借方合计 {debit_total:,.2f}，无应付账款/应付分包款/预付账款配对。"],
+                calculation="建筑业分包工程常通过应付账款或预付账款结算，识别不到配对科目。",
+                recommendation="复核是否漏录对端应付/预付分录，或属于自营工程无分包。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:5]),
+            )
+        )
+    return findings
+
+
+def check_technology_rd(
+    lines: list[VoucherLine],
+    params: dict | None = None,
+    alias: dict | None = None,
+) -> list[Finding]:
+    """科技公司：研发费用加计扣除线索
+
+    - 研发费用科目存在但没有研发领料或人工相关辅助
+    - 研发费用借方大但本期没有无形资产或开发支出对应增加
+    """
+    findings: list[Finding] = []
+    rd_keywords = ("研发费用", "研发支出", "开发支出")
+    rd_lines = [ln for ln in lines if contains_any(ln.account_name, rd_keywords)]
+    if not rd_lines:
+        return findings
+
+    debit_total = sum(ln.debit_amount for ln in rd_lines)
+    if debit_total < 100000:
+        return findings  # 金额太小，不构成风险
+
+    # 检查是否同时存在材料领用、人工分配
+    material_keywords = ("原材料", "应付职工薪酬", "工资", "材料")
+    has_material = any(contains_any(ln.account_name, material_keywords) for ln in rd_lines)
+
+    if not has_material:
+        findings.append(
+            Finding(
+                finding_id="F-L2-IND-TEC-001",
+                rule_id="L2-IND-TEC-001",
+                rule_name="科技公司研发费用归集检查",
+                title="研发费用金额大但缺少材料/人工归集",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                account_name="研发费用",
+                amount=debit_total,
+                evidence=[
+                    f"研发费用借方合计 {debit_total:,.2f}，但未识别到原材料领用、应付职工薪酬、工资等归集科目。",
+                ],
+                calculation="研发费用加计扣除需归集料、工、费，缺一项会削弱加计扣除可追溯性。",
+                recommendation="复核研发费用归集的料、工、费是否齐全。完善归集便于研发费用加计扣除申报。",
+                requires_human_review=True,
+                source_refs=source_refs(rd_lines[:10]),
+            )
+        )
+    return findings
+
+
+def _small_scale_vat_activity_lines(lines: Iterable[VoucherLine]) -> list[VoucherLine]:
+    return [
+        line
+        for line in lines
+        if contains_any(line.account_name, SMALL_SCALE_VAT_ACCOUNT_KEYWORDS)
+        and (line.debit_amount > 0 or line.credit_amount > 0)
+    ]
+
+
+def _has_small_scale_vat_activity(lines: Iterable[VoucherLine]) -> bool:
+    return bool(_small_scale_vat_activity_lines(lines))
+
+
+def _has_tax_settlement(lines: Iterable[VoucherLine]) -> bool:
+    return contains_any(join_text(lines), TAX_SETTLEMENT_KEYWORDS)
+
+
+def _latest_voucher_date(lines: Iterable[VoucherLine]) -> date | None:
+    parsed: list[date] = []
+    for line in lines:
+        try:
+            parsed.append(date.fromisoformat(line.voucher_date[:10]))
+        except ValueError:
+            continue
+    return max(parsed) if parsed else None
+
+
+def has_revenue(lines: Iterable[VoucherLine]) -> bool:
+    return any(line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS) for line in lines)
+
+
+def contains_any(value: str, keywords: Iterable[str]) -> bool:
+    return any(keyword in value for keyword in keywords)
+
+
+def join_text(lines: Iterable[VoucherLine]) -> str:
+    return " ".join(f"{line.summary} {line.account_name}" for line in lines)
+
+
+def source_refs(lines: list[VoucherLine]) -> list[dict]:
+    return [
+        {
+            "source_file": line.source_file,
+            "row_no": line.row_no,
+            "voucher_no": line.voucher_no,
+            "voucher_date": line.voucher_date,
+            "account_name": line.account_name,
+        }
+        for line in lines
+    ]
+
+
+def row_list(lines: list[VoucherLine]) -> str:
+    return ", ".join(str(line.row_no) for line in lines)

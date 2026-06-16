@@ -1,0 +1,581 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from voucher_checker.batch import BatchRunner
+from voucher_checker.checker import run_combined_checks
+from voucher_checker.exemption import ExemptionStore
+from voucher_checker.importer import ImportResult, import_balance_file, import_voucher_file
+from voucher_checker.json_utils import safe_dumps
+from voucher_checker.report import build_check_report, build_demo_report, generate_markdown_report
+from voucher_checker.rule_registry import RuleRegistry, get_default_registry
+from voucher_checker.rules_l1 import run_l1_checks
+from voucher_checker.rules_l2 import run_l2_checks
+from voucher_checker.rules_l3 import run_l3_checks
+
+
+# 进程内单例：豁免库、规则注册表、批量调度器
+_EXEMPTION_STORE: ExemptionStore | None = None
+_RULE_REGISTRY: RuleRegistry | None = None
+_BATCH_RUNNER: BatchRunner | None = None
+_EXEMPTION_DB_PATH: str | None = None
+_RULE_DB_PATH: str | None = None
+_BATCH_DB_PATH: str | None = None
+
+
+def get_exemption_store(db_path: str | None = None) -> ExemptionStore:
+    global _EXEMPTION_STORE, _EXEMPTION_DB_PATH
+    resolved = db_path or ":memory:"
+    if _EXEMPTION_STORE is None or _EXEMPTION_DB_PATH != resolved:
+        _EXEMPTION_STORE = ExemptionStore(resolved)
+        _EXEMPTION_DB_PATH = resolved
+    return _EXEMPTION_STORE
+
+
+def get_rule_registry(db_path: str | None = None) -> RuleRegistry:
+    global _RULE_REGISTRY, _RULE_DB_PATH
+    resolved = db_path or ":memory:"
+    if _RULE_REGISTRY is None or _RULE_DB_PATH != resolved:
+        _RULE_REGISTRY = RuleRegistry(resolved)
+        _RULE_DB_PATH = resolved
+    return _RULE_REGISTRY
+
+
+def get_batch_runner(db_path: str | None = None) -> BatchRunner:
+    global _BATCH_RUNNER, _BATCH_DB_PATH
+    resolved = db_path or ":memory:"
+    if _BATCH_RUNNER is None or _BATCH_DB_PATH != resolved:
+        _BATCH_RUNNER = BatchRunner(resolved)
+        _BATCH_DB_PATH = resolved
+    return _BATCH_RUNNER
+
+
+def emit(message: dict[str, Any]) -> None:
+    sys.stdout.write(safe_dumps(message) + "\n")
+    sys.stdout.flush()
+
+
+def progress(task_id: str, stage: str, message: str, percent: int) -> None:
+    emit(
+        {
+            "jsonrpc": "2.0",
+            "method": "progress",
+            "params": {
+                "task_id": task_id,
+                "stage": stage,
+                "message": message,
+                "percent": percent,
+            },
+        }
+    )
+
+
+def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
+    request_id = request.get("id")
+    method = request.get("method")
+    params = request.get("params") or {}
+
+    try:
+        if method == "engine.ping":
+            result = {
+                "pong": True,
+                "version": "3.0-mvp",
+                "time": datetime.now(timezone.utc).isoformat(),
+            }
+        elif method == "engine.health":
+            from voucher_checker.rule_registry import get_default_registry
+            registry = get_default_registry()
+            result = {
+                "engine_version": "3.0-mvp",
+                "rule_version": registry._config_version,
+                "rule_count": len(registry.list()),
+            }
+        elif method == "voucher.check":
+            task_id = params.get("taskId") or params.get("task_id") or "task-python"
+            result = run_check(task_id, params)
+        elif method == "voucher.check.combined":
+            task_id = params.get("taskId") or params.get("task_id") or "task-python"
+            result = run_check_combined(task_id, params)
+        elif method == "voucher.import.preview":
+            result = preview_import(params)
+        elif method == "exemption.list":
+            result = _exemption_list(params)
+        elif method == "exemption.add":
+            result = _exemption_add(params)
+        elif method == "exemption.promote":
+            result = _exemption_promote(params)
+        elif method == "exemption.revoke":
+            result = _exemption_revoke(params)
+        elif method == "rule.list":
+            result = _rule_list(params)
+        elif method == "rule.reload":
+            result = _rule_reload(params)
+        elif method == "rule.update":
+            result = _rule_update(params)
+        elif method == "rule.change_log":
+            result = _rule_change_log(params)
+        elif method == "batch.submit":
+            result = _batch_submit(params)
+        elif method == "batch.status":
+            result = _batch_status(params)
+        elif method == "batch.list":
+            result = _batch_list(params)
+        elif method == "engine.cancel":
+            result = {"ok": True}
+        elif method == "engine.shutdown":
+            result = {"ok": True}
+            response = {"jsonrpc": "2.0", "id": request_id, "result": result}
+            emit(response)
+            sys.exit(0)
+        else:
+            raise ValueError(f"Unknown method: {method}")
+
+        return {"jsonrpc": "2.0", "id": request_id, "result": result}
+    except Exception as exc:  # noqa: BLE001 - surfaced through JSON-RPC
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": -32000, "message": str(exc)},
+        }
+
+
+def run_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    files = params.get("files") or []
+    voucher_file = find_voucher_file(files)
+    if not voucher_file:
+        progress(task_id, "导入", "未找到凭证文件，返回导入错误", 100)
+        empty_import = ImportResult(
+            lines=[],
+            import_errors=[{"message": "请至少上传一个凭证 Excel/CSV 文件。"}],
+            mapped_columns={},
+        )
+        return build_check_report(params, empty_import, [])
+
+    progress(task_id, "导入", "读取凭证文件并执行字段映射", 20)
+    import_result = import_voucher_file(voucher_file["path"])
+    balance_accounts = []
+    balance_file = find_file_by_type(files, "balance")
+    if balance_file:
+        progress(task_id, "导入", "读取科目余额表并识别多行表头", 35)
+        try:
+            balance_result = import_balance_file(balance_file["path"])
+            balance_accounts = balance_result.accounts
+            import_result.import_errors.extend(
+                {"message": f"余额表：{error.get('message', '导入失败')}", **({"row": error["row"]} if "row" in error else {})}
+                for error in balance_result.import_errors
+            )
+        except Exception as exc:  # noqa: BLE001 - import errors should be reported, not crash the engine
+            import_result.import_errors.append({"message": f"余额表：{exc}"})
+
+    if import_result.import_errors and not import_result.lines:
+        progress(task_id, "导入", "字段映射或文件解析失败", 100)
+        return build_check_report(params, import_result, [])
+
+    progress(task_id, "L1", "执行借贷平衡和摘要完整性检查", 55)
+    findings = run_l1_checks(import_result.lines)
+
+    progress(task_id, "L2", "执行纳税人类型、行业和会计准则适配检查", 70)
+    findings.extend(
+        run_l2_checks(
+            import_result.lines,
+            params.get("industry") or "manufacturing",
+            params.get("taxpayerType") or "general_vat",
+            params.get("accountingStandard") or "enterprise_standard",
+        )
+    )
+
+    if balance_accounts:
+        progress(task_id, "L3", "执行余额发生额反推检查", 80)
+        findings.extend(run_l3_checks(import_result.lines, balance_accounts))
+
+    progress(task_id, "报告", "生成结构化检查报告并附加证据链", 100)
+    return build_check_report(params, import_result, findings)
+
+
+def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    """新版本：使用 combinations 路由 + 豁免 + 完备性评分"""
+    files = params.get("files") or []
+    voucher_file = find_voucher_file(files)
+    if not voucher_file:
+        progress(task_id, "导入", "未找到凭证文件，返回导入错误", 100)
+        empty_import = ImportResult(
+            lines=[],
+            import_errors=[{"message": "请至少上传一个凭证 Excel/CSV 文件。"}],
+            mapped_columns={},
+        )
+        return build_check_report(params, empty_import, [])
+
+    progress(task_id, "导入", "读取凭证文件并执行字段映射", 20)
+    import_result = import_voucher_file(voucher_file["path"])
+
+    balance_accounts = []
+    balance_file = find_file_by_type(files, "balance")
+    if balance_file:
+        progress(task_id, "导入", "读取科目余额表", 30)
+        try:
+            balance_result = import_balance_file(balance_file["path"])
+            balance_accounts = balance_result.accounts
+            import_result.import_errors.extend(
+                {"message": f"余额表：{error.get('message', '导入失败')}", **({"row": error["row"]} if "row" in error else {})}
+                for error in balance_result.import_errors
+            )
+        except Exception as exc:  # noqa: BLE001 - import errors should be reported, not crash the engine
+            import_result.import_errors.append({"message": f"余额表：{exc}"})
+
+    if import_result.import_errors and not import_result.lines:
+        progress(task_id, "导入", "字段映射或文件解析失败", 100)
+        return build_check_report(params, import_result, [])
+
+    industry = params.get("industry") or "manufacturing"
+    taxpayer_type = params.get("taxpayerType") or "general_vat"
+    accounting_standard = params.get("accountingStandard") or "enterprise_standard"
+
+    progress(task_id, "配置", "加载豁免库与组合配置", 40)
+    exemption_db = params.get("exemptionDbPath")
+    exemption_store = ExemptionStore(exemption_db) if exemption_db else None
+    enabled_layers = (params.get("options") or {}).get("layers") or ["L1", "L2", "L3"]
+
+    progress(task_id, "L1+L2", "按行业-纳税人组合路由规则", 60)
+    result = run_combined_checks(
+        lines=import_result.lines,
+        industry=industry,
+        taxpayer_type=taxpayer_type,
+        accounting_standard=accounting_standard,
+        balance_accounts=balance_accounts,
+        exemption_store=exemption_store,
+        enabled_layers=enabled_layers,
+    )
+
+    progress(task_id, "报告", "生成结构化检查报告 + 完备性评分 + 解释层", 100)
+    enhanced_report = result.report.to_dict()
+    findings = enhanced_report.get("findings") or []
+    issues = {"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}
+    for finding in findings:
+        severity = finding.get("severity")
+        if severity in issues:
+            issues[severity] += 1
+
+    score_payload = enhanced_report.get("score") or {}
+    score_total = score_payload.get("total", 0) if isinstance(score_payload, dict) else score_payload
+    import_summary = enhanced_report.get("import_summary") or {}
+    report_dict = {
+        "report_id": datetime.now(timezone.utc).strftime("R%Y%m%d%H%M%S"),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "industry": industry,
+        "taxpayer_type": taxpayer_type,
+        "accounting_standard": accounting_standard,
+        "input_files": files,
+        "score": int(score_total or 0),
+        "issues_by_severity": issues,
+        "findings": findings,
+        "import_errors": import_summary.get("import_errors") or [],
+        "ai_summary": safe_dumps(enhanced_report.get("ai_summary") or {}),
+    }
+
+    # 附加 V3 字段
+    report_dict["enabled_rule_ids"] = result.enabled_rule_ids
+    report_dict["combination_id"] = result.combination.get("id", "")
+    report_dict["exempted_count"] = len(result.findings_exempted)
+    report_dict["score_breakdown"] = score_payload
+    report_dict["enhanced_report"] = enhanced_report
+    report_dict["metadata"] = {**(enhanced_report.get("metadata") or {}), "v3": True}
+    report_dict["markdown_report"] = generate_markdown_report(report_dict)
+    return report_dict
+
+
+def preview_import(params: dict[str, Any]) -> dict[str, Any]:
+    files = params.get("files") or []
+    voucher_file = find_voucher_file(files)
+    balance_file = find_file_by_type(files, "balance")
+    result: dict[str, Any] = {
+        "ok": True,
+        "voucher_file": voucher_file,
+        "balance_file": balance_file,
+        "voucher_line_count": 0,
+        "balance_account_count": 0,
+        "mapped_columns": {},
+        "import_errors": [],
+        "warnings": [],
+    }
+
+    if not voucher_file:
+        result["ok"] = False
+        result["import_errors"].append({"message": "请至少选择一个凭证 Excel/CSV 文件。"})
+        return result
+
+    try:
+        voucher_result = import_voucher_file(voucher_file["path"])
+    except Exception as exc:  # noqa: BLE001 - surfaced as preview error
+        result["ok"] = False
+        result["import_errors"].append({"message": str(exc)})
+        return result
+    result["voucher_line_count"] = len(voucher_result.lines)
+    result["mapped_columns"] = voucher_result.mapped_columns
+    result["import_errors"].extend(voucher_result.import_errors)
+
+    if not voucher_result.lines:
+        result["ok"] = False
+        if not voucher_result.import_errors:
+            result["import_errors"].append({"message": "凭证文件未读取到可检查的分录。"})
+
+    if balance_file:
+        try:
+            balance_result = import_balance_file(balance_file["path"])
+            result["balance_account_count"] = len(balance_result.accounts)
+            result["import_errors"].extend(
+                {"message": f"余额表：{error.get('message', '导入失败')}", **({"row": error["row"]} if "row" in error else {})}
+                for error in balance_result.import_errors
+            )
+        except Exception as exc:  # noqa: BLE001 - surfaced as preview error
+            result["import_errors"].append({"message": f"余额表：{exc}"})
+    else:
+        result["warnings"].append("未选择余额表文件，本次检查将跳过依赖余额表的 L3 规则。")
+
+    if result["import_errors"]:
+        result["ok"] = False
+    return result
+
+
+def _exemption_list(params: dict[str, Any]) -> dict[str, Any]:
+    db = params.get("dbPath")
+    store = get_exemption_store(db)
+    records = store.list(status=params.get("status"))
+    return {
+        "records": [
+            {
+                "id": r.id,
+                "rule_id": r.rule_id,
+                "level": r.level,
+                "status": r.status,
+                "reason": r.reason,
+                "operator": r.operator,
+                "scope": r.scope,
+                "finding_pattern": r.finding_pattern,
+                "created_at": r.created_at,
+                "trial_ends_at": r.trial_ends_at,
+                "effective_count": r.effective_count,
+                "exempt_count": r.exempt_count,
+            }
+            for r in records
+        ],
+        "count": len(records),
+    }
+
+
+def _exemption_add(params: dict[str, Any]) -> dict[str, Any]:
+    from voucher_checker.exemption import ExemptionRecord
+
+    db = params.get("dbPath")
+    store = get_exemption_store(db)
+    record = ExemptionRecord(
+        rule_id=params.get("ruleId") or params.get("rule_id", ""),
+        reason=params.get("reason", ""),
+        operator=params.get("operator", ""),
+        scope=params.get("scope") or {},
+        finding_pattern=params.get("findingPattern") or {},
+        level=params.get("level", "rule"),
+        status=params.get("status", "trial"),
+    )
+    record_id = store.add(record)
+    return {"id": record_id, "ok": True}
+
+
+def _exemption_promote(params: dict[str, Any]) -> dict[str, Any]:
+    db = params.get("dbPath")
+    store = get_exemption_store(db)
+    record_id = int(params.get("id", 0))
+    ok = store.promote_trial(record_id)
+    return {"id": record_id, "promoted": ok}
+
+
+def _exemption_revoke(params: dict[str, Any]) -> dict[str, Any]:
+    db = params.get("dbPath")
+    store = get_exemption_store(db)
+    record_id = int(params.get("id", 0))
+    ok = store.revoke(record_id)
+    return {"id": record_id, "revoked": ok}
+
+
+# ===== 规则管理 =====
+
+
+def _rule_list(params: dict[str, Any]) -> dict[str, Any]:
+    registry = get_rule_registry(params.get("dbPath"))
+    payload = registry.reload()  # 每次拉取都重新读 YAML，确保最新
+    return payload
+
+
+def _rule_reload(params: dict[str, Any]) -> dict[str, Any]:
+    registry = get_rule_registry(params.get("dbPath"))
+    operator = params.get("operator", "system")
+    reason = params.get("reason", "manual reload")
+    payload = registry.reload()
+    payload["operator"] = operator
+    payload["reason"] = reason
+    return payload
+
+
+def _rule_update(params: dict[str, Any]) -> dict[str, Any]:
+    registry = get_rule_registry(params.get("dbPath"))
+    rule_id = params.get("ruleId") or params.get("rule_id", "")
+    if not rule_id:
+        raise ValueError("缺少 ruleId")
+    meta = registry.update(
+        rule_id,
+        operator=params.get("operator", "system"),
+        reason=params.get("reason", ""),
+        severity=params.get("severity"),
+        status=params.get("status"),
+        threshold=params.get("threshold"),
+    )
+    return {"ok": True, "rule": registry._to_dict(meta)}
+
+
+def _rule_change_log(params: dict[str, Any]) -> dict[str, Any]:
+    registry = get_rule_registry(params.get("dbPath"))
+    limit = int(params.get("limit", 100))
+    return {"entries": registry.get_change_log(limit=limit)}
+
+
+# ===== 批量跑账套 =====
+
+
+def _batch_submit(params: dict[str, Any]) -> dict[str, Any]:
+    runner = get_batch_runner(params.get("dbPath"))
+    task_id = params.get("taskId") or params.get("task_id") or f"batch-{int(time.time())}"
+    books = params.get("accountBooks") or []
+    options = params.get("options") or {}
+
+    # 通过 emit() 把进度推到 Node 端
+    def emit_progress(task: Any) -> None:
+        emit(
+            {
+                "jsonrpc": "2.0",
+                "method": "batch.progress",
+                "params": {"task_id": task.task_id, "task": _task_to_dict(task)},
+            }
+        )
+
+    # 同步执行（调用方等结果；进度靠 batch.progress 异步推）
+    task = runner.submit(task_id, books, options, on_progress=emit_progress)
+    return {"task_id": task.task_id, "task": _task_to_dict(task)}
+
+
+def _batch_status(params: dict[str, Any]) -> dict[str, Any]:
+    runner = get_batch_runner(params.get("dbPath"))
+    task_id = params.get("taskId") or params.get("task_id", "")
+    task = runner.get(task_id)
+    if task is None:
+        return {"task": None, "error": f"任务不存在：{task_id}"}
+    return {"task": _task_to_dict(task)}
+
+
+def _batch_list(params: dict[str, Any]) -> dict[str, Any]:
+    runner = get_batch_runner(params.get("dbPath"))
+    return {"tasks": runner.list_tasks()}
+
+
+def _task_to_dict(task: Any) -> dict[str, Any]:
+    return {
+        "task_id": task.task_id,
+        "status": task.status,
+        "total": task.total,
+        "done": task.done,
+        "failed": task.failed,
+        "started_at": task.started_at,
+        "finished_at": task.finished_at,
+        "progress_percent": task.progress_percent,
+        "current_account_book": task.current_account_book,
+        "overall_score": task.overall_score,
+        "issues_total": task.issues_total,
+        "per_book": [
+            {
+                "name": b.name,
+                "status": b.status,
+                "score": b.score,
+                "issues_total": b.issues_total,
+                "error_message": b.error_message,
+            }
+            for b in task.per_book
+        ],
+    }
+
+
+def find_voucher_file(files: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for file_info in files:
+        if file_info.get("type") == "voucher":
+            return file_info
+    return files[0] if files else None
+
+
+def find_file_by_type(files: list[dict[str, Any]], file_type: str) -> dict[str, Any] | None:
+    for file_info in files:
+        if file_info.get("type") == file_type:
+            return file_info
+    return None
+
+
+def run_demo_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
+    steps: list[tuple[str, str, int]] = [
+        ("导入", "读取文件元数据并执行字段映射", 15),
+        ("L1", "完成凭证号、日期、借贷平衡和摘要检查", 45),
+        ("L2", "完成行业刚性凭证和折旧专项检查", 70),
+        ("L3", "完成余额反推缺失凭证检查", 90),
+        ("报告", "生成结构化检查报告", 100),
+    ]
+
+    for stage, message, percent in steps:
+        progress(task_id, stage, message, percent)
+        time.sleep(0.08)
+
+    return build_demo_report(params)
+
+
+def serve(readline: Callable[[], str] = sys.stdin.readline) -> None:
+    while True:
+        line = readline()
+        if not line:
+            break
+        line = line.strip()
+        if not line:
+            continue
+
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError as exc:
+            emit(
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": f"Parse error: {exc}"},
+                }
+            )
+            continue
+
+        response = handle_request(request)
+        if response is not None:
+            emit(response)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ping", action="store_true", help="Run a one-shot engine ping")
+    args = parser.parse_args()
+
+    if args.ping:
+        response = handle_request({"jsonrpc": "2.0", "id": "cli", "method": "engine.ping"})
+        assert response is not None
+        print(json.dumps(response["result"], ensure_ascii=False, indent=2))
+        return
+
+    serve()
+
+
+if __name__ == "__main__":
+    main()

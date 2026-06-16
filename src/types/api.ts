@@ -1,0 +1,354 @@
+export type FileType = 'voucher' | 'balance' | 'unknown';
+
+export interface FileInfo {
+  path: string;
+  name: string;
+  size: number;
+  extension: string;
+  type: FileType;
+}
+
+export interface AnalysisSource {
+  basePath: string;
+  files: FileInfo[];
+  outputPath: string;
+}
+
+export interface RunCheckParams {
+  taskId: string;
+  files: FileInfo[];
+  industry: string;
+  taxpayerType?: 'general_vat' | 'small_scale_vat' | 'non_vat';
+  accountingStandard?: 'enterprise_standard' | 'small_business_standard' | 'business_entity_standard';
+  options: {
+    enableLlmSummary: boolean;
+    layers: Array<'L1' | 'L2' | 'L3'>;
+  };
+}
+
+export interface EngineProgress {
+  task_id: string;
+  stage: string;
+  message: string;
+  percent: number;
+}
+
+export type Severity = 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+export type FindingStatus = 'open' | 'confirmed' | 'ignored' | 'waived' | 'review_required';
+
+export interface Finding {
+  finding_id: string;
+  rule_id: string;
+  rule_name: string;
+  layer?: 'L1' | 'L2' | 'L3';
+  title?: string;
+  severity: Severity;
+  status: FindingStatus;
+  voucher_no?: string;
+  voucher_date?: string;
+  account_name?: string;
+  amount?: number;
+  source_refs?: Array<Record<string, unknown>>;
+  evidence: string[];
+  calculation: string;
+  recommendation: string;
+  requires_human_review: boolean;
+}
+
+export interface ImportError {
+  row?: number;
+  field?: string;
+  message: string;
+}
+
+export interface ImportPreviewResult {
+  ok: boolean;
+  voucher_file?: FileInfo | null;
+  balance_file?: FileInfo | null;
+  voucher_line_count: number;
+  balance_account_count: number;
+  mapped_columns: Record<string, string>;
+  import_errors: ImportError[];
+  warnings: string[];
+}
+
+export interface CheckReport {
+  report_id: string;
+  created_at: string;
+  industry: string;
+  taxpayer_type?: string;
+  accounting_standard?: string;
+  input_files: FileInfo[];
+  score: number;
+  issues_by_severity: Record<Severity, number>;
+  findings: Finding[];
+  import_errors: ImportError[];
+  ai_summary?: string;
+  markdown_report?: string;
+}
+
+export interface ModelConfig {
+  id: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  apiKeyMasked?: string;
+}
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  url: string;
+  transport: 'streamable-http' | 'sse';
+  enabled: boolean;
+  toolName?: string;
+  authToken?: string;
+  authTokenMasked?: string;
+}
+
+export interface AppSettings {
+  activeModelId: string;
+  models: ModelConfig[];
+  mcpServers: McpServerConfig[];
+  llmEnabled: boolean;
+}
+
+export interface LicenseStatus {
+  activated: boolean;
+  licenseType?: string;
+  expiresAt?: string;
+  deviceLimit?: number;
+  activatedDevices?: number;
+}
+
+export interface ModelTestResult {
+  ok: boolean;
+  message: string;
+}
+
+export type ModelTaskType = 'short-chat' | 'report-summary' | 'audit-review' | 'complex-reasoning';
+
+export interface AskModelParams {
+  modelId: string;
+  taskType: ModelTaskType;
+  prompt: string;
+  history?: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+  }>;
+  context?: {
+    clientName?: string;
+    period?: string;
+    industry?: string;
+    taxpayerType?: string;
+    accountingStandard?: string;
+    report?: CheckReport | null;
+  };
+}
+
+export interface AskModelResult {
+  answer: string;
+  modelId: string;
+  model: string;
+}
+
+export type ArtifactType = 'markdown' | 'html' | 'text';
+
+export interface GeneratedArtifact {
+  id: string;
+  scopeId: string;
+  type: ArtifactType;
+  title: string;
+  content: string;
+  sourcePrompt: string;
+  createdAt: string;
+}
+
+export interface SaveArtifactParams {
+  title: string;
+  type: ArtifactType;
+  content: string;
+}
+
+export interface SaveArtifactResult {
+  ok: boolean;
+  path?: string;
+  message?: string;
+}
+
+export interface SaveConversationParams {
+  rootPath: string;
+  title: string;
+  markdown: string;
+}
+
+export interface SaveConversationResult {
+  ok: boolean;
+  path?: string;
+  message?: string;
+}
+
+export interface WorkspaceFolder {
+  rootPath: string;
+  clientPath: string;
+  periodPath: string;
+  inputPath: string;
+  outputPath: string;
+}
+
+export interface OpenPathResult {
+  ok: boolean;
+  message?: string;
+}
+
+// ===== 豁免中心 =====
+
+export type ExemptionLevel = 'rule' | 'condition' | 'finding';
+export type ExemptionStatus = 'trial' | 'active' | 'expired';
+
+export interface ExemptionRecord {
+  id: number;
+  rule_id: string;
+  level: ExemptionLevel;
+  status: ExemptionStatus;
+  reason: string;
+  operator: string;
+  scope: Record<string, unknown>;
+  finding_pattern: Record<string, unknown>;
+  created_at: string;
+  trial_ends_at: string;
+  effective_count: number;
+  exempt_count: number;
+}
+
+export interface ExemptionListResult {
+  records: ExemptionRecord[];
+  count: number;
+}
+
+export interface ExemptionPromoteResult {
+  id: number;
+  promoted: boolean;
+}
+
+export interface ExemptionRevokeResult {
+  id: number;
+  revoked: boolean;
+}
+
+export interface ExemptionAddParams {
+  ruleId: string;
+  level: ExemptionLevel;
+  reason: string;
+  operator: string;
+  scope?: Record<string, unknown>;
+  findingPattern?: Record<string, unknown>;
+  status?: ExemptionStatus;
+}
+
+// ===== 规则管理 =====
+
+export type RuleLayer = 'L1' | 'L2' | 'L3';
+export type RuleStatus = 'enabled' | 'disabled' | 'trial';
+
+export interface RuleMeta {
+  rule_id: string;
+  name: string;
+  layer: RuleLayer;
+  description: string;
+  default_severity: 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+  current_severity: 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+  status: RuleStatus;
+  threshold?: number;
+  industries: string[];
+  taxpayer_types: string[];
+  implemented?: boolean;
+}
+
+export interface RuleListResult {
+  rules: RuleMeta[];
+  last_loaded_at: string;
+  config_version: string;
+  version: string;
+}
+
+export interface RuleUpdateParams {
+  ruleId: string;
+  severity?: 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+  status?: RuleStatus;
+  threshold?: number;
+  reason: string;
+  operator: string;
+}
+
+export interface RuleReloadResult {
+  version: string;
+  last_loaded_at: string;
+}
+
+export interface RuleUpdateResult {
+  ok: boolean;
+  rule_id?: string;
+  current_severity?: string;
+  status?: string;
+  effective_threshold?: number;
+}
+
+export interface RuleChangeLogResult {
+  entries: RuleChangeLogEntry[];
+}
+
+export interface RuleChangeLogEntry {
+  id: number;
+  rule_id: string;
+  change_type: 'severity' | 'status' | 'threshold' | 'reload';
+  old_value: string;
+  new_value: string;
+  operator: string;
+  reason: string;
+  created_at: string;
+}
+
+// ===== 批量跑账套 =====
+
+export type BatchTaskStatus = 'pending' | 'running' | 'done' | 'done_with_errors' | 'failed';
+
+export interface BatchAccountBook {
+  name: string;
+  industry: string;
+  taxpayer_type: 'general_vat' | 'small_scale_vat' | 'non_vat';
+  voucher_path: string;
+  balance_path?: string;
+  period?: string;
+}
+
+export interface BatchSubmitParams {
+  taskId: string;
+  accountBooks: BatchAccountBook[];
+  options: {
+    enableLlmSummary: boolean;
+    layers: Array<'L1' | 'L2' | 'L3'>;
+  };
+}
+
+export interface BatchTaskSummary {
+  task_id: string;
+  status: BatchTaskStatus;
+  total: number;
+  done: number;
+  failed: number;
+  started_at: string;
+  finished_at: string;
+  progress_percent: number;
+  current_account_book: string;
+  overall_score: number;
+  issues_total: { HIGH: number; MEDIUM: number; LOW: number; INFO: number };
+  per_book: Array<{
+    name: string;
+    status: BatchTaskStatus;
+    score: number;
+    issues_total: { HIGH: number; MEDIUM: number; LOW: number; INFO: number };
+    error_message?: string;
+  }>;
+}

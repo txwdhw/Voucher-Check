@@ -1,0 +1,129 @@
+# 阈值配置 - 按账套可覆盖
+
+# ============================================================
+# L1 数据面规则阈值
+# ============================================================
+
+l1:
+  # L1-001 凭证号连续性
+  voucher_sequence:
+    default_severity: LOW  # 由原 MEDIUM 降为 LOW（团队方案建议）
+    gap_threshold: 1  # 间隔 > 1 触发
+    exemption_keywords:  # 摘要含这些关键词时豁免
+      - "作废"
+      - "红字冲销"
+    exemption_voucher_types:  # 凭证类型属于这些类别时豁免
+      - "结转"
+
+  # L1-002 凭证日期顺序
+  voucher_date_order:
+    default_severity: LOW  # 由原 MEDIUM 降为 LOW
+    same_month_only: true  # 只检查同月内倒挂
+
+  # L1-003 借贷平衡
+  debit_credit_balance:
+    default_severity: HIGH  # 不可降级
+    tolerance: 0.01  # 借贷差额 > 0.01 触发
+    # 建筑业暂估场景豁免（特殊行业）
+    construction_estimated_exemption:
+      enabled: true
+      industry: construction
+      new_severity: MEDIUM
+      # 摘要含这些关键词的暂估凭证借贷可能不平
+      keywords:
+        - "暂估"
+        - "完工进度"
+        - "工程暂估"
+
+  # L1-004 单行分录
+  single_line_voucher:
+    default_severity: LOW
+    # 建筑业单行分录很常见，不告警
+    industry_overrides:
+      construction: INFO
+    # 金额阈值（小于该金额不告警）
+    amount_threshold: 100000  # 10 万
+
+  # L1-005 摘要完整性
+  summary_completeness:
+    default_severity: LOW  # 由原 MEDIUM 降为 LOW
+    empty_ratio_threshold: 0.30  # 由原 5% 改 30%（团队方案）
+
+  # L1-006 金额合理性
+  amount_reasonableness:
+    default_severity: MEDIUM
+    zero_amount_severity: LOW
+    # 单笔金额 > 月均 X 倍
+    amount_multiple:
+      default: 10
+      service: 20  # 服务业 / 科技公司
+      technology: 20
+      construction: 50  # 建筑业合同金额大
+    negative_amount:
+      enabled: true
+      default_severity: MEDIUM
+      exemption_keywords:
+        - "红字"
+        - "冲销"
+        - "退货"
+        - "更正"
+
+# ============================================================
+# L2 规则阈值
+# ============================================================
+
+l2:
+  # L2-TAX-G-001 销项税计提完整性
+  general_revenue_output_tax:
+    default_severity: MEDIUM
+    # 摘要关键词豁免
+    exempt_keywords:
+      - "免税"
+      - "不征税"
+      - "零税率"
+      - "出口"
+      - "简易计税"
+      - "差额征税"
+
+  # L2-IND-MFG-002 在产品/产成品变动
+  manufacturing_inventory_variance:
+    default_severity: MEDIUM
+    variance_threshold: 0.05  # 5%
+
+  # L2-IND-CON-001 工程施工/工程结算匹配
+  construction_settlement_match:
+    default_severity: MEDIUM
+    variance_threshold: 0.10  # 10%
+
+# ============================================================
+# L3 规则阈值
+# ============================================================
+
+l3:
+  balance_reversal:
+    # L3-001 余额反推
+    default_severity: HIGH
+    # 触发条件：差额 > 5% 或 > 1 万
+    percent_threshold: 0.05
+    amount_threshold: 10000
+  historical_continuity:
+    # L3-002 历史连续性
+    default_severity: HIGH
+    amount_deviation_threshold: 0.50  # 50%
+    required_history_periods: 1  # 至少需要 1 期历史
+  amount_spike:
+    # L3-003 金额突变
+    default_severity: MEDIUM
+    spike_threshold: 0.50  # 50%
+    # 季节性豁免关键词
+    seasonal_exempt_keywords:
+      - "春节"
+      - "双11"
+      - "618"
+      - "中秋"
+      - "国庆"
+    industry_overrides:
+      retail:  # 零售业允许更大波动
+        spike_threshold: 2.00  # 200%
+      service:
+        spike_threshold: 1.00  # 100%
