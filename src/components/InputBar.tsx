@@ -247,6 +247,15 @@ export function InputBar() {
         periodPath: folder.periodPath,
         report
       });
+      if (report.markdown_report?.trim()) {
+        addArtifact({
+          scopeId: activeClient.id,
+          type: 'markdown',
+          title: filenameFromPath(reportPath) || `${activeClient.name} ${activeClient.period} 检查报告`,
+          content: report.markdown_report,
+          sourcePrompt: '凭证分析'
+        });
+      }
       addMessage({
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -504,6 +513,10 @@ function inferArtifactType(prompt: string, answer: string): ArtifactType {
     return 'markdown';
   }
   return 'text';
+}
+
+function filenameFromPath(filePath: string) {
+  return filePath.split(/[\\/]/).pop()?.trim() ?? '';
 }
 
 function inferArtifactTitle(prompt: string, type: ArtifactType) {

@@ -17,35 +17,71 @@ export function ReportPanel() {
   const report = useChatStore((state) => state.activeReport);
   const activeClientId = useChatStore((state) => state.activeClientId);
   const activeGeneralConversationId = useChatStore((state) => state.activeGeneralConversationId);
+  const [isArtifactSectionOpen, setIsArtifactSectionOpen] = useState(true);
   const scopeId = activeClientId ?? activeGeneralConversationId ?? 'unscoped';
   const artifacts = useArtifactStore((state) => state.artifacts.filter((artifact) => artifact.scopeId === scopeId));
   const activeArtifactId = useArtifactStore((state) => state.activeArtifactId);
   const setActiveArtifact = useArtifactStore((state) => state.setActiveArtifact);
+  const displayArtifacts = useMemo(() => {
+    if (!report?.markdown_report?.trim()) {
+      return artifacts;
+    }
+    const reportAlreadyRegistered = artifacts.some((artifact) => artifact.content === report.markdown_report);
+    if (reportAlreadyRegistered) {
+      return artifacts;
+    }
+    const reportArtifact: GeneratedArtifact = {
+      id: `report-${report.report_id}`,
+      scopeId,
+      type: 'markdown',
+      title: `检查报告-${formatArtifactTimestamp(report.created_at)}.md`,
+      content: report.markdown_report,
+      sourcePrompt: '凭证分析',
+      createdAt: report.created_at
+    };
+    return [reportArtifact, ...artifacts];
+  }, [artifacts, report, scopeId]);
   const activeArtifact = useMemo(
-    () => artifacts.find((artifact) => artifact.id === activeArtifactId) ?? artifacts[0] ?? null,
-    [activeArtifactId, artifacts]
+    () => displayArtifacts.find((artifact) => artifact.id === activeArtifactId) ?? displayArtifacts[0] ?? null,
+    [activeArtifactId, displayArtifacts]
   );
 
-  if (!report && !artifacts.length) {
+  if (!report && !displayArtifacts.length) {
     return (
       <aside className="report-panel output-overview-panel" aria-label="产出栏">
-        <OutputOverview artifacts={artifacts} />
+        <OutputOverview
+          artifacts={displayArtifacts}
+          isOpen={isArtifactSectionOpen}
+          onToggle={() => setIsArtifactSectionOpen((open) => !open)}
+        />
       </aside>
     );
   }
 
   return (
     <aside className="report-panel">
-      <OutputOverview artifacts={artifacts} />
+      <OutputOverview
+        artifacts={displayArtifacts}
+        isOpen={isArtifactSectionOpen}
+        onToggle={() => setIsArtifactSectionOpen((open) => !open)}
+      />
       {report ? <VoucherReportSection /> : null}
-      <ArtifactSection artifacts={artifacts} activeArtifact={activeArtifact} onSelect={setActiveArtifact} />
+      {isArtifactSectionOpen ? (
+        <ArtifactSection artifacts={displayArtifacts} activeArtifact={activeArtifact} onSelect={setActiveArtifact} />
+      ) : null}
     </aside>
   );
 }
 
-function OutputOverview({ artifacts }: { artifacts: GeneratedArtifact[] }) {
-  const [isProductOpen, setIsProductOpen] = useState(true);
-
+function OutputOverview({
+  artifacts,
+  isOpen,
+  onToggle
+}: {
+  artifacts: GeneratedArtifact[];
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
   return (
     <section className="output-overview">
       <div className="output-overview-title">概览</div>
@@ -53,15 +89,15 @@ function OutputOverview({ artifacts }: { artifacts: GeneratedArtifact[] }) {
         <button
           type="button"
           className="output-product-title"
-          aria-expanded={isProductOpen}
-          onClick={() => setIsProductOpen((open) => !open)}
+          aria-expanded={isOpen}
+          onClick={onToggle}
         >
           <span>产物</span>
           <span className="output-product-chevron" aria-hidden="true">
             ▾
           </span>
         </button>
-        <div hidden={!isProductOpen}>
+        <div hidden={!isOpen}>
           {artifacts.length ? (
             <div className="output-product-list">
               {artifacts.map((artifact) => (
@@ -314,6 +350,17 @@ function findingStatusLabel(status: FindingStatus) {
     ignored: '已忽略',
     waived: '已豁免'
   }[status] ?? status;
+}
+
+function formatArtifactTimestamp(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '未命名';
+  }
+  const pad = (input: number) => input.toString().padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(
+    date.getMinutes()
+  )}${pad(date.getSeconds())}`;
 }
 
 function ArtifactSection({
