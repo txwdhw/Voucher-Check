@@ -305,6 +305,20 @@ export function WorkspaceSidebar({
     });
   }
 
+  function openClientMenu(
+    clientId: string,
+    event: MouseEvent<HTMLButtonElement | HTMLElement>
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    setActiveClient(clientId);
+    setContextMenu({
+      clientId,
+      x: event.clientX,
+      y: event.clientY
+    });
+  }
+
   async function openGeneralFolder() {
     setConversationMenu(null);
     const result = await window.voucherAI.openPath(workspaceRoot);
@@ -506,19 +520,18 @@ export function WorkspaceSidebar({
             const folder = workspaceData[client.id]?.folder;
             const analysisPath = folder?.periodPath && folder.periodPath !== folder.clientPath ? folder.periodPath : '未选择分析月份';
             return (
-              <button
+              <div
                 className={`client-item ${client.id === activeClientId ? 'active' : ''}`}
                 key={client.id}
-                title={`${client.name}\n右键选择分析月份或修改客户信息`}
+                title={client.name}
+                role="button"
+                tabIndex={0}
                 onClick={() => setActiveClient(client.id)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setActiveClient(client.id);
-                  setContextMenu({
-                    clientId: client.id,
-                    x: event.clientX,
-                    y: event.clientY
-                  });
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setActiveClient(client.id);
+                  }
                 }}
               >
                 <span className="client-avatar">{client.shortName.slice(0, 2)}</span>
@@ -550,7 +563,16 @@ export function WorkspaceSidebar({
                   <small className="client-path" title={analysisPath}>{analysisPath}</small>
                 </span>
                 {client.score ? <em>{client.score}</em> : null}
-              </button>
+                <button
+                  type="button"
+                  className="client-more"
+                  title="客户操作"
+                  aria-label={`打开 ${client.name} 的操作菜单`}
+                  onClick={(event) => openClientMenu(client.id, event)}
+                >
+                  <IconDots />
+                </button>
+              </div>
             );
           })}
         </nav>
@@ -597,16 +619,16 @@ export function WorkspaceSidebar({
           onClick={(event) => event.stopPropagation()}
         >
           <button onClick={() => openEditClient(menuClient.id)}>
-            <strong>修改客户信息</strong>
-            <span>公司、行业、客户工作空间</span>
+            <IconEdit />
+            <span>修改信息</span>
           </button>
           <button onClick={() => void selectClientAnalysisSource(menuClient.id)}>
-            <strong>选择分析月份</strong>
-            <span>选择客户空间下的月份文件夹或凭证/报表文件</span>
+            <IconFolder />
+            <span>选择月份</span>
           </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
-            <strong>删除客户</strong>
-            <span>仅移除客户卡片，不删除本地文件</span>
+            <IconTrash />
+            <span>移除卡片</span>
           </button>
         </div>
       ) : null}

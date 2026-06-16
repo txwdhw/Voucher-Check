@@ -474,8 +474,9 @@ button {
 }
 
 .client-item {
+  position: relative;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: start;
   gap: 10px;
   width: 100%;
@@ -485,6 +486,7 @@ button {
   padding: 10px;
   color: var(--ink);
   text-align: left;
+  cursor: pointer;
 }
 
 .client-item.active {
@@ -543,33 +545,65 @@ button {
 }
 
 .client-item em {
+  position: absolute;
+  right: 40px;
+  top: 12px;
   color: var(--green);
   font-style: normal;
   font-weight: 800;
+}
+
+.client-more {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.client-more:hover,
+.client-more:focus-visible {
+  background: #edf5f2;
+  color: var(--green);
+  outline: none;
+}
+
+.client-more svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 .client-context-menu {
   position: fixed;
   z-index: 80;
   display: grid;
-  width: 210px;
-  gap: 4px;
+  width: 150px;
+  gap: 2px;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
-  box-shadow: 0 18px 42px rgb(31 42 42 / 0.18);
-  padding: 6px;
+  box-shadow: 0 18px 42px rgb(31 42 42 / 0.16);
+  padding: 8px;
 }
 
 .client-context-menu button {
   display: grid;
-  gap: 2px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
   width: 100%;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink);
-  padding: 9px 10px;
+  padding: 8px 7px;
   text-align: left;
 }
 
@@ -577,18 +611,11 @@ button {
   background: var(--green-soft);
 }
 
-.client-context-menu strong,
 .client-context-menu span {
-  display: block;
-}
-
-.client-context-menu strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
-}
-
-.client-context-menu span {
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .client-edit-backdrop {
