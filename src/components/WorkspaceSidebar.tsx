@@ -605,14 +605,16 @@ export function WorkspaceSidebar({
                 <span className="client-copy">
                   <span className="client-name-row">
                     <strong>{client.shortName}</strong>
-                    <span className="client-industry-tag">{industries.find((i) => i.id === client.industry)?.label ?? client.industry}</span>
                     <span className="client-entity-tag">{formatEntityType(client.entityType)}</span>
                   </span>
-                  <small>{statusText[client.status]}</small>
-                  <small>
-                    {formatTaxpayerType(client.taxpayerType)} · {formatAccountingStandard(client.accountingStandard)}
-                  </small>
-                  <small className="client-path" title={analysisPath}>{analysisPath}</small>
+                  <span className="client-meta">
+                    <em className={`status-dot status-${client.status}`} />
+                    {statusText[client.status]}
+                    <span className="meta-sep">·</span>
+                    {formatTaxpayerType(client.taxpayerType)}
+                    <span className="meta-sep">·</span>
+                    {client.period}
+                  </span>
                 </span>
                 {client.score ? <em>{client.score}</em> : null}
                 <button

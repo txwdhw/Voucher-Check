@@ -524,40 +524,54 @@ button {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
 }
 
-.client-copy strong,
-.client-copy small {
+.client-copy strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 13px;
 }
 
-.client-path {
-  margin-top: 4px;
+.client-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
   font-size: 11px;
-  opacity: 0.86;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.client-industry-tag,
+.meta-sep {
+  flex-shrink: 0;
+  color: var(--line-strong);
+}
+
+.status-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-dot.status-ready { background: #9bbdb4; }
+.status-dot.status-review { background: var(--amber); }
+.status-dot.status-clean { background: var(--green); }
+
 .client-entity-tag {
   flex-shrink: 0;
-  border-radius: 5px;
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.6;
-}
-
-.client-industry-tag {
-  background: var(--green-soft);
-  color: var(--green);
-}
-
-.client-entity-tag {
+  border-radius: 4px;
   background: #eef4ff;
+  padding: 0 5px;
   color: #3b5998;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.7;
 }
 
 .client-item em {
