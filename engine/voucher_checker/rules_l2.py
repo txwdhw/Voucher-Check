@@ -49,7 +49,20 @@ def run_l2_checks(
     findings.extend(check_non_vat_subject_uses_vat_accounts(lines, taxpayer_type))
     # --- 行业层面 ---
     findings.extend(check_manufacturing_cost_chain(lines, industry))
+    findings.extend(check_manufacturing_inventory(lines, industry))
+    findings.extend(check_mfg_overhead_components(lines, industry))
+    findings.extend(check_mfg_consignment(lines, industry))
+    findings.extend(check_mfg_estimated_reversal(lines, industry))
+    findings.extend(check_mfg_consumption_tax(lines, industry, taxpayer_type))
+    findings.extend(check_mfg_export_rebate(lines, industry, taxpayer_type))
     findings.extend(check_retail_cost_chain(lines, industry))
+    findings.extend(check_service_revenue_cost_match(lines, industry))
+    findings.extend(check_service_revenue_recognition(lines, industry))
+    findings.extend(check_service_cross_period_revenue(lines, industry))
+    findings.extend(check_service_salary_ratio(lines, industry))
+    findings.extend(check_service_agency_transactions(lines, industry, taxpayer_type))
+    findings.extend(check_service_certification_vat(lines, industry, taxpayer_type))
+    findings.extend(check_service_small_scale_rate_restriction(lines, industry, taxpayer_type))
     findings.extend(check_non_construction_project_accounts(lines, industry))
     # --- 会计准则层面 ---
     findings.extend(check_business_entity_accounting_standard(lines, accounting_standard))
@@ -1349,5 +1362,526 @@ def check_high_tech_rd_deduction(lines: list[VoucherLine], entity_type: str) -> 
             source_refs=source_refs(rd_lines[:10]),
         )
     )
+
+    return findings
+
+
+# ============================================================
+# 制造业 L2 行业规则
+# ============================================================
+
+MOH_KEYWORDS = ("工资", "折旧", "水电", "物料消耗", "修理费", "机物料消耗", "动力")
+CONSIGN_KEYWORDS = ("委外", "委托加工物资", "委托加工", "外协加工")
+ESTIMATE_KEYWORDS = ("暂估", "暂估入库", "估价入库", "暂估入账")
+CONSUMER_TAX_KEYWORDS = ("化妆品", "烟", "酒", "小汽车", "电池", "涂料", "成品油", "摩托车", "鞭炮", "焰火", "实木地板", "一次性筷子", "高尔夫球", "游艇", "贵重首饰", "珠宝玉石")
+EXPORT_KEYWORDS = ("出口", "FOB", "CIF", "报关单", "出口报关", "外销")
+
+
+def check_mfg_overhead_components(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-MFG-003：制造费用归集完整性检查。
+
+    制造费用借方应包含"工资/折旧/水电/物料消耗"4 类中至少 2 类。
+    """
+    if industry != "manufacturing":
+        return []
+
+    moh_lines = [line for line in lines if contains_any(line.account_name, ("制造费用",))]
+    if not moh_lines:
+        return []
+
+    debit_lines = [line for line in moh_lines if line.debit_amount > 0]
+    found = set()
+    for line in debit_lines:
+        for kw in MOH_KEYWORDS:
+            if kw in line.summary or kw in line.account_name:
+                found.add(kw)
+                break
+
+    if len(found) >= 2:
+        return []
+
+    findings: list[Finding] = []
+    moh_total = sum(line.debit_amount for line in debit_lines)
+    findings.append(
+        Finding(
+            rule_id="L2-IND-MFG-003",
+            rule_name="制造费用归集完整性",
+            severity="LOW",
+            amount=moh_total,
+            evidence=[
+                f"制造费用借方合计 {moh_total:,.2f}，共 {len(debit_lines)} 行。",
+                f"识别到的费用要素：{', '.join(sorted(found)) if found else '（无）'}。",
+                "制造费用通常应包含工资、折旧、水电费、物料消耗等至少 2 类要素。",
+            ],
+            calculation=f"要素覆盖 = {len(found)} / 4",
+            recommendation="检查制造费用明细是否完整，特别是折旧计提、水电费分配等是否遗漏。",
+            requires_human_review=True,
+            source_refs=source_refs(debit_lines[:10]),
+        )
+    )
+    return findings
+
+
+def check_mfg_consignment(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-MFG-004：委托加工业务识别。
+
+    摘要含"委外"或科目含"委托加工物资"时，必须存在对应的应付款项。
+    """
+    if industry != "manufacturing":
+        return []
+
+    consign_lines = [
+        line for line in lines
+        if contains_any(line.account_name, CONSIGN_KEYWORDS) or contains_any(line.summary, CONSIGN_KEYWORDS)
+    ]
+    if not consign_lines:
+        return []
+
+    payable_lines = [line for line in lines if contains_any(line.account_name, ("应付账款", "应付加工费", "应付"))]
+    findings: list[Finding] = []
+
+    for line in consign_lines[:5]:
+        if line.credit_amount > 0:
+            findings.append(
+                Finding(
+                    rule_id="L2-IND-MFG-004",
+                    rule_name="委托加工业务完整性",
+                    severity="MEDIUM",
+                    voucher_no=line.voucher_no,
+                    voucher_date=line.voucher_date,
+                    account_name=line.account_name,
+                    amount=line.credit_amount,
+                    evidence=[
+                        f"分录行 {line.row_no}：{line.account_name} 贷方 {line.credit_amount:,.2f}。",
+                        f"摘要：{line.summary}。",
+                        "委托加工物资的加工费应计入对应应付账款或冲减委托加工物资成本。",
+                    ],
+                    calculation="",
+                    recommendation="确认该委托加工业务的加工费是否已入对端科目（如应付账款-委外加工商）。",
+                    requires_human_review=True,
+                    source_refs=source_refs([line]),
+                )
+            )
+
+    return findings
+
+
+def check_mfg_estimated_reversal(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-MFG-005：暂估入账冲回检查。
+
+    摘要含"暂估"的凭证在当月或次月应有红字冲回（对应借贷方向相反）。
+    """
+    if industry != "manufacturing":
+        return []
+
+    estimate_lines = [
+        line for line in lines
+        if contains_any(line.summary, ESTIMATE_KEYWORDS)
+    ]
+    if not estimate_lines:
+        return []
+
+    # 检查暂估凭证是否有对应的冲回
+    reversal_keywords = ("冲回", "红字", "冲销", "回冲")
+    reversal_lines = [
+        line for line in lines if contains_any(line.summary, reversal_keywords)
+    ]
+
+    findings: list[Finding] = []
+    for line in estimate_lines[:5]:
+        # 找是否在附近有对应的冲回（相同科目、相反方向）
+        has_reversal = any(
+            rev.account_name == line.account_name
+            and (
+                (line.debit_amount > 0 and rev.credit_amount > 0)
+                or (line.credit_amount > 0 and rev.debit_amount > 0)
+            )
+            for rev in reversal_lines
+        )
+        if not has_reversal:
+            findings.append(
+                Finding(
+                    rule_id="L2-IND-MFG-005",
+                    rule_name="暂估入账冲回检查",
+                    severity="MEDIUM",
+                    voucher_no=line.voucher_no,
+                    voucher_date=line.voucher_date,
+                    account_name=line.account_name,
+                    amount=max(line.debit_amount, line.credit_amount),
+                    evidence=[
+                        f"分录行 {line.row_no}：暂估凭证，{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}。",
+                        f"摘要：{line.summary}。",
+                        "暂估入账后应在当月或次月进行红字冲回，否则成本将重复计入。",
+                    ],
+                    calculation="",
+                    recommendation="检查该笔暂估是否已完成冲回。如未冲回，应补做红字冲回分录或确认实际发票是否已到。",
+                    requires_human_review=True,
+                    source_refs=source_refs([line]),
+                )
+            )
+
+    return findings
+
+
+def check_mfg_consumption_tax(lines: list[VoucherLine], industry: str, taxpayer_type: str) -> list[Finding]:
+    """L2-IND-MFG-G-006：消费税计提检查（制造业一般纳税人）。
+
+    涉及应税消费品（化妆品/烟酒/小汽车等）的制造企业，
+    一般纳税人应计提消费税。
+    """
+    if industry != "manufacturing" or taxpayer_type != "general_vat":
+        return []
+
+    consumer_lines = [
+        line for line in lines
+        if contains_any(line.summary, CONSUMER_TAX_KEYWORDS) or contains_any(line.account_name, CONSUMER_TAX_KEYWORDS)
+    ]
+    if not consumer_lines:
+        return []
+
+    tax_lines = [line for line in lines if "应交消费税" in line.account_name or "消费税" in line.summary]
+    if tax_lines:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            rule_id="L2-IND-MFG-G-006",
+            rule_name="制造业消费税计提检查",
+            severity="MEDIUM",
+            evidence=[
+                f"识别到应税消费品相关科目/摘要（{', '.join(set(line.account_name for line in consumer_lines[:3]))}）。",
+                "制造业一般纳税人生产销售应税消费品应计提消费税。",
+            ],
+            calculation="",
+            recommendation="确认是否涉及应税消费品生产销售，如涉及应计提「应交税费-应交消费税」。",
+            requires_human_review=True,
+            source_refs=source_refs(consumer_lines[:5]),
+        )
+    )
+    return findings
+
+
+def check_mfg_export_rebate(lines: list[VoucherLine], industry: str, taxpayer_type: str) -> list[Finding]:
+    """L2-IND-MFG-G-007：出口退税检查（制造业一般纳税人）。
+
+    摘要含"出口"/"FOB"/"报关单"时，应有出口退税相关科目。
+    """
+    if industry != "manufacturing" or taxpayer_type != "general_vat":
+        return []
+
+    export_lines = [
+        line for line in lines
+        if contains_any(line.summary, EXPORT_KEYWORDS) or contains_any(line.account_name, ("出口销售收入",))
+    ]
+    if not export_lines:
+        return []
+
+    rebate_keywords = ("出口退税", "应收出口退税", "应交税费—应交增值税（出口退税）")
+    rebate_lines = [line for line in lines if contains_any(line.account_name, rebate_keywords)]
+    if rebate_lines:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            rule_id="L2-IND-MFG-G-007",
+            rule_name="制造业出口退税检查",
+            severity="MEDIUM",
+            evidence=[
+                f"识别到出口相关凭证（{', '.join(set(line.summary[:20] for line in export_lines[:3]))}）。",
+                "制造业一般纳税人出口货物应办理出口退税，涉及「应收出口退税」等科目。",
+            ],
+            calculation="",
+            recommendation="确认出口业务是否已办理出口退税申报，并检查「应收出口退税」「应交税费-应交增值税（出口退税）」科目是否入账。",
+            requires_human_review=True,
+            source_refs=source_refs(export_lines[:5]),
+        )
+    )
+    return findings
+
+
+# ============================================================
+# 服务业 L2 行业规则
+# ============================================================
+
+SERVICE_PERIOD_KEYWORDS = ("项目", "服务期", "年费", "会员", "服务周期", "合同期", "预缴", "预付服务")
+AGENCY_KEYWORDS = ("代收", "代付", "过路", "代垫", "转付")
+CERTIFICATION_KEYWORDS = ("鉴证", "咨询", "审计", "评估", "法律服务", "税务服务")
+
+
+def check_service_revenue_cost_match(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-SVC-001：主营业务收入与劳务成本配比检查。
+
+    服务业有主营业务收入时，应有对应的主营业务成本或劳务成本。
+    """
+    if industry != "service":
+        return []
+
+    revenue_lines = [
+        line for line in lines
+        if contains_any(line.account_name, REVENUE_KEYWORDS) and line.credit_amount > 0
+    ]
+    if not revenue_lines:
+        return []
+
+    cost_keywords = ("主营业务成本", "劳务成本", "服务成本")
+    cost_lines = [line for line in lines if contains_any(line.account_name, cost_keywords)]
+
+    revenue_total = sum(line.credit_amount for line in revenue_lines)
+    cost_total = sum(line.debit_amount for line in cost_lines)
+
+    findings: list[Finding] = []
+
+    if not cost_lines:
+        findings.append(
+            Finding(
+                rule_id="L2-IND-SVC-001",
+                rule_name="服务业收入成本配比检查",
+                severity="MEDIUM",
+                amount=revenue_total,
+                evidence=[
+                    f"本期主营业务收入 {revenue_total:,.2f}，但未识别到主营业务成本或劳务成本。",
+                    "服务业应在确认收入的同时结转对应的劳务成本。",
+                ],
+                calculation="",
+                recommendation="检查服务成本是否已正确归集和结转。如为纯信息服务且无直接成本，可忽略此提示。",
+                requires_human_review=True,
+                source_refs=source_refs(revenue_lines[:5]),
+            )
+        )
+    elif cost_total / revenue_total < 0.05 and revenue_total > 100000:
+        findings.append(
+            Finding(
+                rule_id="L2-IND-SVC-001",
+                rule_name="服务业收入成本配比异常",
+                severity="MEDIUM",
+                evidence=[
+                    f"主营业务收入 {revenue_total:,.2f}，主营业务成本 {cost_total:,.2f}。",
+                    f"成本率 = {cost_total / revenue_total:.1%}，低于 5% 预警线。",
+                ],
+                calculation=f"成本率 = {cost_total:,.2f} / {revenue_total:,.2f} = {cost_total / revenue_total:.1%}",
+                recommendation="服务业通常人力成本占比较高，成本率过低可能存在未结转劳务成本的情况。请核实。",
+                requires_human_review=True,
+                source_refs=source_refs(revenue_lines[:5] + cost_lines[:5]),
+            )
+        )
+
+    return findings
+
+
+def check_service_cross_period_revenue(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-SVC-002：跨期收入确认检查。
+
+    摘要含"项目"/"服务期"时，应匹配"预收账款"或"合同负债"。
+    """
+    if industry != "service":
+        return []
+
+    period_revenue_lines = [
+        line for line in lines
+        if contains_any(line.summary, SERVICE_PERIOD_KEYWORDS) or contains_any(line.account_name, SERVICE_PERIOD_KEYWORDS)
+    ]
+    if not period_revenue_lines:
+        return []
+
+    findings: list[Finding] = []
+
+    # 检查是否有预收/合同负债
+    deferred_keywords = ("预收账款", "合同负债", "递延收益")
+    deferred_lines = [line for line in lines if contains_any(line.account_name, deferred_keywords)]
+
+    if not deferred_lines:
+        # 检查摘要中暗示预收
+        for line in period_revenue_lines[:5]:
+            if contains_any(line.summary, ("预收", "预缴")):
+                findings.append(
+                    Finding(
+                        rule_id="L2-IND-SVC-002",
+                        rule_name="服务业跨期收入确认检查",
+                        severity="MEDIUM",
+                        voucher_no=line.voucher_no,
+                        voucher_date=line.voucher_date,
+                        account_name=line.account_name,
+                        amount=max(line.debit_amount, line.credit_amount),
+                        evidence=[
+                            f"分录行 {line.row_no}：摘要含服务期/项目等关键词，但未发现预收账款或合同负债科目。",
+                            f"摘要：{line.summary}。",
+                            "跨期服务应按履约进度分期确认收入，已收款未履约部分应计入预收账款或合同负债。",
+                        ],
+                        calculation="",
+                        recommendation="检查该服务是否跨期，如已一次性收款但服务未完成，应确认预收账款/合同负债。",
+                        requires_human_review=True,
+                        source_refs=source_refs([line]),
+                    )
+                )
+                break  # 只报一条
+
+    return findings
+
+
+def check_service_salary_ratio(lines: list[VoucherLine], industry: str) -> list[Finding]:
+    """L2-IND-SVC-003：服务业工资占比异常检查。
+
+    应付职工薪酬贷方发生额 / 主营业务收入 > 80% 时触发。
+    """
+    if industry != "service":
+        return []
+
+    salary_lines = [
+        line for line in lines
+        if contains_any(line.account_name, ("应付职工薪酬", "应付工资")) and line.credit_amount > 0
+    ]
+    if not salary_lines:
+        return []
+
+    revenue_lines = [
+        line for line in lines
+        if contains_any(line.account_name, REVENUE_KEYWORDS) and line.credit_amount > 0
+    ]
+    if not revenue_lines:
+        return []
+
+    salary_total = sum(line.credit_amount for line in salary_lines)
+    revenue_total = sum(line.credit_amount for line in revenue_lines)
+    ratio = salary_total / revenue_total if revenue_total > 0 else 0
+
+    findings: list[Finding] = []
+    if ratio > 0.80:
+        findings.append(
+            Finding(
+                rule_id="L2-IND-SVC-003",
+                rule_name="服务业工资占比异常",
+                severity="LOW",
+                evidence=[
+                    f"应付职工薪酬贷方合计 {salary_total:,.2f}。",
+                    f"主营业务收入 {revenue_total:,.2f}。",
+                    f"工资占比 = {ratio:.1%}，超过 80% 预警线。",
+                    "服务业为人力密集型行业，但工资占比过高可能表明收入未完整入账或存在虚列工资风险。",
+                ],
+                calculation=f"工资占比 = {salary_total:,.2f} / {revenue_total:,.2f} = {ratio:.1%}",
+                recommendation="核实收入完整性及工资费用的合理性。如属于正常人工密集特征（如保洁、安保），可忽略。",
+                requires_human_review=True,
+                source_refs=source_refs(salary_lines[:5] + revenue_lines[:5]),
+            )
+        )
+    return findings
+
+
+def check_service_agency_transactions(lines: list[VoucherLine], industry: str, taxpayer_type: str) -> list[Finding]:
+    """L2-IND-SVC-G-004：经纪代理服务识别（服务业一般纳税人）。
+
+    摘要含"代收"/"代付"时，应有"其他应付款"或"其他应收款"对应。
+    """
+    if industry != "service" or taxpayer_type != "general_vat":
+        return []
+
+    agency_lines = [
+        line for line in lines
+        if contains_any(line.summary, AGENCY_KEYWORDS) or contains_any(line.account_name, AGENCY_KEYWORDS)
+    ]
+    if not agency_lines:
+        return []
+
+    findings: list[Finding] = []
+    payable_keywords = ("其他应付款", "其他应收款", "应付账款")
+    payable_lines = [line for line in lines if contains_any(line.account_name, payable_keywords)]
+
+    for line in agency_lines[:5]:
+        if line.account_name not in payable_keywords:
+            findings.append(
+                Finding(
+                    rule_id="L2-IND-SVC-G-004",
+                    rule_name="经纪代理服务过路资金检查",
+                    severity="MEDIUM",
+                    voucher_no=line.voucher_no,
+                    voucher_date=line.voucher_date,
+                    account_name=line.account_name,
+                    amount=max(line.debit_amount, line.credit_amount),
+                    evidence=[
+                        f"分录行 {line.row_no}：{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}。",
+                        f"摘要：{line.summary}。",
+                        "经纪代理服务中代收代付款项属于过路资金，应通过往来科目核算，不应确认为收入。",
+                    ],
+                    calculation="",
+                    recommendation="确认该笔代收/代付款项是否已通过「其他应付款」等往来科目核算，而非直接确认收入/成本。",
+                    requires_human_review=True,
+                    source_refs=source_refs([line]),
+                )
+            )
+            break
+
+    return findings
+
+
+def check_service_certification_vat(lines: list[VoucherLine], industry: str, taxpayer_type: str) -> list[Finding]:
+    """L2-IND-SVC-G-005：鉴证咨询差额征税检查（服务业一般纳税人）。
+
+    摘要含"鉴证"/"咨询"的业务应关注差额征税合规性。
+    """
+    if industry != "service" or taxpayer_type != "general_vat":
+        return []
+
+    cert_lines = [
+        line for line in lines
+        if contains_any(line.summary, CERTIFICATION_KEYWORDS) or contains_any(line.account_name, ("鉴证服务收入", "咨询服务收入"))
+    ]
+    if not cert_lines:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            rule_id="L2-IND-SVC-G-005",
+            rule_name="鉴证咨询差额征税提示",
+            severity="INFO",
+            evidence=[
+                f"识别到鉴证/咨询类业务凭证（{', '.join(set(line.summary[:30] for line in cert_lines[:3]))}）。",
+                "鉴证咨询服务业增值税一般纳税人适用 6% 税率，符合条件的可适用差额征税。",
+            ],
+            calculation="",
+            recommendation="确认是否符合差额征税条件（财税〔2016〕36号附件2），如适用差额征税应在「应交税费-应交增值税（销项税额抵减）」科目中体现。",
+            requires_human_review=False,
+            source_refs=source_refs(cert_lines[:5]),
+        )
+    )
+
+    return findings
+
+
+def check_service_small_scale_rate_restriction(
+    lines: list[VoucherLine], industry: str, taxpayer_type: str
+) -> list[Finding]:
+    """L2-IND-SVC-S-006：服务业小规模 3% 减按 1% 适用性检查。
+
+    服务业小规模可享受 3%→1% 优惠，但建筑设计/娱乐服务/鉴证咨询不适用。
+    """
+    if industry != "service" or taxpayer_type != "small_scale_vat":
+        return []
+
+    restricted_keywords = ("建筑设计", "娱乐服务", "娱乐", "鉴证", "咨询", "审计", "评估", "法律")
+    restricted_lines = [
+        line for line in lines
+        if contains_any(line.account_name, restricted_keywords) or contains_any(line.summary, restricted_keywords)
+    ]
+
+    findings: list[Finding] = []
+    if restricted_lines:
+        findings.append(
+            Finding(
+                rule_id="L2-IND-SVC-S-006",
+                rule_name="服务业小规模 3%减按1% 限制行业提示",
+                severity="MEDIUM",
+                evidence=[
+                    f"识别到可能受限行业关键词（{', '.join(set(line.summary[:20] for line in restricted_lines[:3]))}）。",
+                    "服务业小规模纳税人 3% 征收率减按 1% 的政策不适用于建筑设计、娱乐服务、鉴证咨询等行业。",
+                    "这些行业应仍按 3% 征收率计算增值税。",
+                ],
+                calculation="",
+                recommendation="如该企业属于建筑设计/娱乐服务/鉴证咨询行业，不得享受 3% 减按 1% 优惠，应按 3% 全额计税。",
+                requires_human_review=True,
+                source_refs=source_refs(restricted_lines[:5]),
+            )
+        )
 
     return findings

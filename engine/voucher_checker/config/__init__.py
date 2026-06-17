@@ -55,7 +55,10 @@ def load_account_aliases(accounting_standard: str = "enterprise_standard") -> di
 def _deep_merge_aliases(
     base: dict[str, Any], overlay: dict[str, Any]
 ) -> dict[str, list[str]]:
-    """深度合并两层科目别名：category → standard_name → aliases"""
+    """深度合并两层科目别名：category → standard_name → aliases
+
+    每个 standard_name 下有 {'aliases': [...]} 格式。
+    """
     result: dict[str, list[str]] = {}
     all_categories = set(base.keys()) | set(overlay.keys())
     for category in all_categories:
@@ -63,7 +66,12 @@ def _deep_merge_aliases(
         base_cat = base.get(category, {}) or {}
         overlay_cat = overlay.get(category, {}) or {}
         for name in set(base_cat.keys()) | set(overlay_cat.keys()):
-            result[category][name] = (base_cat.get(name, []) or []) + (overlay_cat.get(name, []) or [])
+            base_entry = base_cat.get(name)
+            overlay_entry = overlay_cat.get(name)
+            # 提取 aliases 列表
+            base_aliases = base_entry.get("aliases", []) if isinstance(base_entry, dict) else []
+            overlay_aliases = overlay_entry.get("aliases", []) if isinstance(overlay_entry, dict) else []
+            result[category][name] = base_aliases + overlay_aliases
     return result
 
 
