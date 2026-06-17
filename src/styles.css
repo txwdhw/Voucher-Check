@@ -3200,7 +3200,6 @@ select,
   flex-direction: column;
   width: min(520px, calc(100vw - 42px));
   max-height: 82vh;
-  overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--surface);
@@ -3218,9 +3217,10 @@ select,
 }
 
 .rule-config-scroll {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   overflow-y: auto;
-  min-height: 0;
+  min-height: 120px;
+  max-height: calc(82vh - 140px);
 }
 
 .rule-config-panel header {
