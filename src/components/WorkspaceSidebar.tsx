@@ -32,13 +32,18 @@ const accountingStandards: Array<{ id: AccountingStandard; label: string }> = [
 ];
 
 const defaultEntityType: EntityType = 'corporate';
-const entityTypes: Array<{ id: EntityType; label: string; description: string }> = [
-  { id: 'corporate', label: '法人有限公司', description: '企业所得税 25%，查账征收' },
-  { id: 'small_low_profit', label: '小型微利企业', description: '企业所得税优惠 5%/10%' },
-  { id: 'individual_business', label: '个体工商户', description: '个人所得税-经营所得 5%-35%' },
-  { id: 'sole_proprietorship', label: '个人独资企业', description: '个人所得税-经营所得' },
-  { id: 'partnership', label: '合伙企业', description: '先分后税，合伙人分别纳税' }
+const entityTypes: Array<{ id: EntityType; label: string }> = [
+  { id: 'corporate', label: '法人有限公司' },
+  { id: 'small_low_profit', label: '小型微利企业' },
+  { id: 'high_tech', label: '高新技术企业' },
+  { id: 'individual_business', label: '个体工商户' },
+  { id: 'sole_proprietorship', label: '个人独资企业' },
+  { id: 'partnership', label: '合伙企业' }
 ];
+
+function formatEntityType(id: EntityType): string {
+  return entityTypes.find((e) => e.id === id)?.label ?? id;
+}
 
 interface WorkspaceSidebarProps {
   onOpenSettings: () => void;
@@ -541,7 +546,7 @@ export function WorkspaceSidebar({
             >
               <option value="" disabled>请选择实体类型</option>
               {entityTypes.map((item) => (
-                <option value={item.id} key={item.id}>{item.label} — {item.description}</option>
+                <option value={item.id} key={item.id}>{item.label}</option>
               ))}
             </select>
           </label>
@@ -601,6 +606,7 @@ export function WorkspaceSidebar({
                   <span className="client-name-row">
                     <strong>{client.shortName}</strong>
                     <span className="client-industry-tag">{industries.find((i) => i.id === client.industry)?.label ?? client.industry}</span>
+                    <span className="client-entity-tag">{formatEntityType(client.entityType)}</span>
                   </span>
                   <small>{statusText[client.status]}</small>
                   <small>
@@ -751,7 +757,7 @@ export function WorkspaceSidebar({
               <span>纳税实体类型</span>
               <select value={editEntityType} onChange={(event) => setEditEntityType(event.target.value as EntityType)}>
                 {entityTypes.map((item) => (
-                  <option value={item.id} key={item.id}>{item.label} — {item.description}</option>
+                  <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
               </select>
             </label>

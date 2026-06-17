@@ -169,12 +169,12 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   background: var(--green);
   color: white;
-  border-radius: 8px;
-  padding: 9px 10px;
-  font-size: 13px;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
 }
 
 .sidebar-action.secondary {
@@ -296,10 +296,10 @@ button {
 
 .create-client-form button {
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--surface-soft);
-  padding: 5px 8px;
-  font-size: 12px;
+  padding: 4px 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -540,15 +540,24 @@ button {
   opacity: 0.86;
 }
 
-.client-industry-tag {
+.client-industry-tag,
+.client-entity-tag {
   flex-shrink: 0;
   border-radius: 5px;
-  background: var(--green-soft);
   padding: 1px 6px;
-  color: var(--green);
   font-size: 10px;
   font-weight: 700;
   line-height: 1.6;
+}
+
+.client-industry-tag {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.client-entity-tag {
+  background: #eef4ff;
+  color: #3b5998;
 }
 
 .client-item em {
@@ -602,15 +611,16 @@ button {
 
 .client-context-menu button {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 18px minmax(0, 1fr);
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   width: 100%;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink);
-  padding: 8px 7px;
+  font-size: 12px;
+  padding: 6px 7px;
   text-align: left;
 }
 
@@ -1198,9 +1208,11 @@ select,
 
 .primary-button,
 .secondary-button {
-  height: 36px;
-  padding: 0 13px;
-  border-radius: 8px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .primary-button {

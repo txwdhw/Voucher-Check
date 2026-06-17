@@ -2,9 +2,10 @@ export type FileType = 'voucher' | 'balance' | 'unknown';
 
 /** 纳税实体类型 —— 决定所得税处理逻辑 */
 export type EntityType =
-  | 'corporate'            // 法人有限公司（查账征收，企业所得税25%）
-  | 'small_low_profit'     // 小型微利企业（企业所得税优惠税率5%/10%）
-  | 'individual_business'  // 个体工商户（个人所得税-经营所得5%-35%）
+  | 'corporate'            // 法人有限公司（企业所得税 25%）
+  | 'small_low_profit'     // 小型微利企业（优惠税率 5% / 10%）
+  | 'high_tech'            // 高新技术企业（优惠税率 15% + 研发加计扣除）
+  | 'individual_business'  // 个体工商户（个人所得税-经营所得）
   | 'sole_proprietorship'  // 个人独资企业（个人所得税-经营所得）
   | 'partnership';         // 合伙企业（先分后税）
 

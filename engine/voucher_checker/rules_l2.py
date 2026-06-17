@@ -60,6 +60,8 @@ def run_l2_checks(
     findings.extend(check_shareholder_loan_year_end(lines, entity_type))
     findings.extend(check_partnership_income_tax(lines, entity_type))
     findings.extend(check_small_low_profit_conditions(lines, entity_type, taxpayer_type))
+    findings.extend(check_high_tech_tax_rate(lines, entity_type))
+    findings.extend(check_high_tech_rd_deduction(lines, entity_type))
     return findings
 
 
@@ -1233,5 +1235,119 @@ def check_small_low_profit_conditions(
                             source_refs=source_refs(income_tax_lines[:5]),
                         )
                     )
+
+    return findings
+
+
+def check_high_tech_tax_rate(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """高新技术企业 15% 优惠税率检查。
+
+    适用实体：high_tech
+    检查「所得税费用」科目的有效税率是否接近 15% 而非 25%。
+    """
+    if entity_type != "high_tech":
+        return []
+
+    findings: list[Finding] = []
+
+    income_tax_lines = [
+        line for line in lines
+        if contains_any(line.account_name, CORP_INCOME_TAX_KEYWORDS)
+    ]
+    if not income_tax_lines:
+        findings.append(
+            Finding(
+                rule_id="L2-ENTITY-009",
+                rule_name="高新技术企业未计提所得税费用",
+                severity="INFO",
+                evidence=[
+                    '实体类型：high_tech（高新技术企业），适用15%优惠税率。',
+                    '凭证中未发现「所得税费用」相关分录，可能尚未计提当期所得税。',
+                ],
+                calculation='',
+                recommendation='高新技术企业应按 15% 优惠税率计提当期企业所得税。如已计提但科目名称非标准，请忽略此提示。',
+                requires_human_review=False,
+                source_refs=[],
+            )
+        )
+        return findings
+
+    # 找利润估算
+    profit_keywords = ("本年利润", "利润总额")
+    profit_lines = [line for line in lines if contains_any(line.account_name, profit_keywords)]
+    if profit_lines:
+        profit_credit = sum(line.credit_amount for line in profit_lines)
+        profit_debit = sum(line.debit_amount for line in profit_lines)
+        estimated_profit = profit_credit - profit_debit
+
+        tax_debit = sum(line.debit_amount for line in income_tax_lines)
+        if estimated_profit > 0 and tax_debit > 0:
+            effective_rate = tax_debit / estimated_profit
+            # 偏离 15% 超过 3 个百分点则告警
+            if abs(effective_rate - 0.15) > 0.03:
+                severity = "HIGH" if abs(effective_rate - 0.15) > 0.07 else "MEDIUM"
+                findings.append(
+                    Finding(
+                        rule_id="L2-ENTITY-009",
+                        rule_name="高新技术企业所得税优惠税率检查",
+                        severity=severity,
+                        amount=tax_debit,
+                        evidence=[
+                            '实体类型：high_tech（高新技术企业），适用 15% 优惠税率。',
+                            f'估算利润总额 {estimated_profit:,.2f}，所得税费用借方 {tax_debit:,.2f}。',
+                            f'实际税率约为 {effective_rate:.1%}，与 15% 存在偏差。',
+                        ],
+                        calculation=f'实际税率 ≈ 所得税费用 {tax_debit:,.2f} / 利润 {estimated_profit:,.2f} = {effective_rate:.1%}',
+                        recommendation='高新技术企业按 15% 税率缴纳企业所得税。请确认是否已取得有效高企证书，并按 15% 计提当期所得税。',
+                        requires_human_review=True,
+                        source_refs=source_refs(income_tax_lines[:5]),
+                    )
+                )
+
+    return findings
+
+
+def check_high_tech_rd_deduction(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """高新技术企业研发费用加计扣除提示。
+
+    适用实体：high_tech
+    检查是否在「管理费用-研发费用」或「研发支出」科目有发生额，
+    如有则提示可享受加计扣除。
+    """
+    if entity_type != "high_tech":
+        return []
+
+    rd_keywords = ("研发费用", "研发支出", "研究开发", "开发支出")
+    rd_lines = [line for line in lines if contains_any(line.account_name, rd_keywords)]
+
+    if not rd_lines:
+        return []
+
+    rd_total = sum(
+        max(line.debit_amount, line.credit_amount) for line in rd_lines
+    )
+
+    if rd_total < 1000:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            rule_id="L2-ENTITY-010",
+            rule_name="高新技术企业研发费用加计扣除提示",
+            severity="INFO",
+            amount=rd_total,
+            evidence=[
+                '实体类型：high_tech（高新技术企业）。',
+                f'凭证中研发相关科目发生额合计 {rd_total:,.2f}。',
+                '高新技术企业符合条件的研究开发费用可在税前加计扣除（现行政策 100%）。',
+                '制造业企业和科技型中小企业加计扣除比例有特殊优惠。',
+            ],
+            calculation=f'研发费用合计 = {rd_total:,.2f}',
+            recommendation='请确认是否已按规定申报研发费用加计扣除。需准备研发项目立项书、费用明细账、辅助账等备查资料。',
+            requires_human_review=False,
+            source_refs=source_refs(rd_lines[:10]),
+        )
+    )
 
     return findings
