@@ -266,6 +266,22 @@ button {
   font-weight: 400;
 }
 
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
 .create-client-form .compact-field span {
   color: var(--muted);
   font-size: 11px;

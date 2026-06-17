@@ -549,12 +549,12 @@ export function WorkspaceSidebar({
           <input
             ref={clientNameInputRef}
             value={clientName}
-            placeholder="客户公司名称"
+            placeholder="① 客户公司名称"
             onChange={(event) => setClientName(event.target.value)}
           />
           <div className="create-client-row3">
             <label className="compact-field">
-              <span>行业</span>
+              <span><em className="step-num">②</em> 行业</span>
               <select
                 className={!clientIndustry ? 'placeholder-visible' : ''}
                 value={clientIndustry}
@@ -567,7 +567,7 @@ export function WorkspaceSidebar({
               </select>
             </label>
             <label className="compact-field">
-              <span>纳税实体类型</span>
+              <span><em className="step-num">③</em> 纳税实体类型</span>
               <select
                 className={!clientEntityType ? 'placeholder-visible' : ''}
                 value={clientEntityType}
@@ -582,7 +582,7 @@ export function WorkspaceSidebar({
           </div>
           <div className="create-client-row3">
             <label className="compact-field">
-              <span>纳税人类型</span>
+              <span><em className="step-num">④</em> 纳税人类型</span>
               <select
                 className={!clientTaxpayerType ? 'placeholder-visible' : ''}
                 value={clientTaxpayerType}
@@ -597,7 +597,7 @@ export function WorkspaceSidebar({
               </select>
             </label>
             <label className="compact-field">
-              <span>会计准则/制度</span>
+              <span><em className="step-num">⑤</em> 会计准则/制度</span>
               <select
                 className={!clientAccountingStandard ? 'placeholder-visible' : ''}
                 value={clientAccountingStandard}
@@ -616,7 +616,7 @@ export function WorkspaceSidebar({
             </label>
           </div>
           <div className="workspace-root-picker">
-            <span>客户工作空间</span>
+            <span><em className="step-num">⑥</em> 客户工作空间</span>
             <strong title={selectedRoot || workspaceRoot}>{selectedRoot || workspaceRoot}</strong>
             <button type="button" onClick={chooseRoot}>
               选择文件夹
