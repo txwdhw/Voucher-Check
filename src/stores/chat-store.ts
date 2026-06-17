@@ -732,16 +732,20 @@ export const useChatStore = create<ChatState>()(
           state.messages = conversation.messages;
           state.activeReport = null;
         } else {
-          const client = state.clients.find((item) => item.id === state.activeClientId);
+          let client = state.clients.find((item) => item.id === state.activeClientId);
+          // 如果记录的 activeClient 不存在但有其他客户，自动选第一个
+          if (!client && state.clients.length > 0) {
+            client = state.clients[0];
+            state.activeClientId = client.id;
+          }
           if (client) {
             const data = state.workspaceData[client.id] ?? createEmptyWorkspaceData(client.name);
             state.industry = client.industry;
             state.files = data.files;
             state.messages = data.messages;
             state.activeReport = data.activeReport;
-          } else {
+          } else if (state.generalConversations.length > 0) {
             const conversation = state.generalConversations[0];
-            state.activeClientId = null;
             state.activeGeneralConversationId = conversation.id;
             state.generalMessages = conversation.messages;
             state.files = [];
@@ -777,7 +781,8 @@ function normalizeClientWorkspace(client: ClientWorkspace): ClientWorkspace {
   return {
     ...client,
     taxpayerType: client.taxpayerType ?? 'general_vat',
-    accountingStandard: client.accountingStandard ?? 'enterprise_standard'
+    accountingStandard: client.accountingStandard ?? 'enterprise_standard',
+    entityType: client.entityType ?? 'corporate',
   };
 }
 
