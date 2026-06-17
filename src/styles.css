@@ -261,9 +261,9 @@ button {
 }
 
 .constraint-hint {
-  color: var(--amber);
+  color: var(--red);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 400;
 }
 
 .create-client-form .compact-field span {

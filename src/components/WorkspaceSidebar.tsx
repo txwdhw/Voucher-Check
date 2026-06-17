@@ -597,7 +597,7 @@ export function WorkspaceSidebar({
               ))}
             </select>
             {clientEntityType === 'high_tech' ? (
-              <span className="constraint-hint">高新技术企业须使用企业会计准则</span>
+              <span className="constraint-hint">* 高新技术企业须使用企业会计准则</span>
             ) : null}
           </label>
           <label className="compact-field">
