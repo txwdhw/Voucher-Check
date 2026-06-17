@@ -82,6 +82,9 @@ const voucherAI = {
   activateLicense(key: string): Promise<LicenseStatus> {
     return ipcRenderer.invoke('license:activate', key);
   },
+  ruleList(): Promise<unknown> {
+    return ipcRenderer.invoke('engine:rule-list', {});
+  },
   onEngineProgress(callback: (event: EngineProgress) => void): () => void {
     const listener = (_event: Electron.IpcRendererEvent, payload: EngineProgress) => callback(payload);
     ipcRenderer.on('engine:progress', listener);

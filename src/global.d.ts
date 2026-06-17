@@ -49,6 +49,7 @@ interface VoucherAIContext {
   askModel(params: AskModelParams): Promise<AskModelResult>;
   getLicenseStatus(): Promise<LicenseStatus>;
   activateLicense(key: string): Promise<LicenseStatus>;
+  ruleList(): Promise<{ rules: Array<{ rule_id: string; name: string; layer: string; description: string; default_severity: string; category: string }>; version: string; last_loaded_at?: string }>;
   onEngineProgress(callback: (event: EngineProgress) => void): () => void;
 
   // 豁免中心

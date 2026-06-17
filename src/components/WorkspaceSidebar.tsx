@@ -3,6 +3,7 @@ import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
 import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
 import type { EntityType } from '../types/api';
 import { FieldMappingPanel } from './FieldMappingPanel';
+import { ClientRuleConfigPanel } from './ClientRuleConfigPanel';
 
 const statusText = {
   ready: '待检查',
@@ -108,6 +109,7 @@ export function WorkspaceSidebar({
   const [editRoot, setEditRoot] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [fieldMappingOpen, setFieldMappingOpen] = useState(false);
+  const [ruleConfigOpen, setRuleConfigOpen] = useState(false);
 
   const filteredClients = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -694,6 +696,13 @@ export function WorkspaceSidebar({
             <IconMapping />
             <span>字段映射</span>
           </button>
+          <button onClick={() => {
+            setContextMenu(null);
+            setRuleConfigOpen(true);
+          }}>
+            <IconSettings />
+            <span>规则配置</span>
+          </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
             <span>移除卡片</span>
@@ -703,6 +712,10 @@ export function WorkspaceSidebar({
 
       {fieldMappingOpen ? (
         <FieldMappingPanel onClose={() => setFieldMappingOpen(false)} />
+      ) : null}
+
+      {ruleConfigOpen ? (
+        <ClientRuleConfigPanel onClose={() => setRuleConfigOpen(false)} />
       ) : null}
 
       {editingClient ? (
@@ -951,6 +964,15 @@ function IconMapping() {
       <path d="M4 7h7M4 17h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       <path d="M17 7l-3.5 3.3L17 13.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       <path d="M20 7v6.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconSettings() {
+  return (
+    <MenuIcon>
+      <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </MenuIcon>
   );
 }

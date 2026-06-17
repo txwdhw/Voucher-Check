@@ -30,6 +30,7 @@ export interface RunCheckParams {
   taxpayerType?: 'general_vat' | 'small_scale_vat' | 'non_vat';
   accountingStandard?: 'enterprise_standard' | 'small_business_standard' | 'business_entity_standard';
   entityType?: EntityType;
+  clientRuleOverrides?: ClientRuleOverride[];
   options: {
     enableLlmSummary: boolean;
     layers: Array<'L1' | 'L2' | 'L3'>;
@@ -378,4 +379,23 @@ export interface BatchTaskSummary {
     issues_total: { HIGH: number; MEDIUM: number; LOW: number; INFO: number };
     error_message?: string;
   }>;
+}
+
+/** 单条规则的元信息（供前端展示） */
+export interface RuleMeta {
+  rule_id: string;
+  name: string;
+  layer: 'L1' | 'L2' | 'L3';
+  category: string;
+  description: string;
+  default_severity: Severity;
+  enabled: boolean;
+  params: Record<string, unknown>;
+}
+
+/** 客户级别的规则覆盖 */
+export interface ClientRuleOverride {
+  rule_id: string;
+  enabled?: boolean;
+  severity?: Severity;
 }

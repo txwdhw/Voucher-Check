@@ -229,6 +229,7 @@ export function InputBar() {
         taxpayerType: activeClient.taxpayerType,
         accountingStandard: activeClient.accountingStandard,
         entityType: activeClient.entityType,
+        clientRuleOverrides: activeClient.ruleOverrides ?? [],
         options: {
           enableLlmSummary: false,
           layers: ['L1', 'L2', 'L3']

@@ -57,6 +57,7 @@ def run_combined_checks(
     taxpayer_type: str,
     accounting_standard: str = "enterprise_standard",
     entity_type: str = "corporate",
+    client_rule_overrides: list[dict[str, Any]] | None = None,
     balance_accounts: list[BalanceAccount] | None = None,
     history_lines: list[VoucherLine] | None = None,
     exemption_store: ExemptionStore | None = None,
@@ -81,6 +82,12 @@ def run_combined_checks(
 
     findings: list[Finding] = []
 
+    # 构建客户规则覆盖索引
+    override_index: dict[str, dict[str, Any]] = {}
+    if client_rule_overrides:
+        for o in client_rule_overrides:
+            override_index[o.get("rule_id", "")] = o
+
     # L1 - 数据面规则
     if "L1" in layer_set:
         l1_rules_dict = load_l1_rules()
@@ -88,10 +95,15 @@ def run_combined_checks(
         for rule in l1_rules:
             if rule["rule_id"] not in enabled_rule_ids:
                 continue
-            # 注入行业参数，供适配器按行业差异化阈值
+            override = override_index.get(rule["rule_id"])
+            if override and override.get("enabled") is False:
+                continue  # 客户禁用了此规则
+            # 注入行业参数和客户覆盖，供适配器按行业差异化阈值
             rule_with_industry = dict(rule)
             rule_with_industry.setdefault("params", {})
             rule_with_industry["params"]["industry"] = industry
+            if override:
+                rule_with_industry["params"]["client_override"] = override
             findings.extend(_run_rule(rule_with_industry, lines, thresholds, alias))
 
     # L2 - 行业 + 税务
@@ -102,7 +114,14 @@ def run_combined_checks(
         for rule in l2_rules:
             if rule["rule_id"] not in enabled_rule_ids:
                 continue
-            findings.extend(_run_rule(rule, lines, thresholds, alias))
+            override = override_index.get(rule["rule_id"])
+            if override and override.get("enabled") is False:
+                continue
+            rule_with_override = dict(rule)
+            if override:
+                rule_with_override.setdefault("params", {})
+                rule_with_override["params"]["client_override"] = override
+            findings.extend(_run_rule(rule_with_override, lines, thresholds, alias))
 
     # L3 - 推理（如果开启）
     if "L3" in layer_set and l3_enabled and balance_accounts:

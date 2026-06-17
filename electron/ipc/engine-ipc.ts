@@ -18,4 +18,8 @@ export function registerEngineIpc(ipcMain: IpcMain, engineManager: EngineManager
     await engineManager.cancelCurrentTask();
     return { ok: true };
   });
+
+  ipcMain.handle('engine:rule-list', async (_event, params: Record<string, unknown>): Promise<unknown> => {
+    return engineManager.ruleList();
+  });
 }

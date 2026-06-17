@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CheckReport, EngineProgress, EntityType, FieldMappingInfo, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
+import type { CheckReport, ClientRuleOverride, EngineProgress, EntityType, FieldMappingInfo, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
 
 export type MessageRole = 'assistant' | 'user' | 'system';
 export type ClientStatus = 'ready' | 'review' | 'clean';
@@ -20,6 +20,7 @@ export interface ClientWorkspace {
   score?: number;
   updatedAt: string;
   fieldMapping?: FieldMappingInfo | null;
+  ruleOverrides?: ClientRuleOverride[];
 }
 
 export interface ChatMessage {
@@ -101,6 +102,7 @@ interface ChatState {
   updateFindingStatus: (findingId: string, status: FindingStatus, note?: string) => void;
   setRunning: (isRunning: boolean) => void;
   saveClientFieldMapping: (clientId: string, mapping: FieldMappingInfo) => void;
+  saveClientRuleOverrides: (clientId: string, overrides: ClientRuleOverride[]) => void;
 }
 
 type PersistedChatState = Pick<
@@ -639,6 +641,15 @@ export const useChatStore = create<ChatState>()(
           clients: state.clients.map((client) =>
             client.id === clientId
               ? { ...client, fieldMapping: mapping, updatedAt: new Date().toISOString() }
+              : client
+          )
+        })),
+
+      saveClientRuleOverrides: (clientId, overrides) =>
+        set((state) => ({
+          clients: state.clients.map((client) =>
+            client.id === clientId
+              ? { ...client, ruleOverrides: overrides, updatedAt: new Date().toISOString() }
               : client
           )
         })),
