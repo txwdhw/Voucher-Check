@@ -242,6 +242,7 @@ export function InputBar() {
       });
       setReport(report);
 
+      // 确保工作空间目录存在（但不写报告文件）
       const folder =
         activeFolder ??
         (await window.voucherAI.ensureWorkspaceFolder({
@@ -250,11 +251,7 @@ export function InputBar() {
           period: activeClient.period
         }));
       setActiveWorkspaceFolder(folder);
-      // 仅保存 JSON 报告到磁盘，不自动展示大白话报告
-      await window.voucherAI.saveWorkspaceReport({
-        periodPath: folder.periodPath,
-        report
-      });
+
       const highCount = report.issues_by_severity.HIGH ?? 0;
       const mediumCount = report.issues_by_severity.MEDIUM ?? 0;
       const lowCount = report.issues_by_severity.LOW ?? 0;
