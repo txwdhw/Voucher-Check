@@ -554,26 +554,26 @@ export function WorkspaceSidebar({
           />
           <div className="create-client-row3">
             <label className="compact-field">
-              <span><em className="step-num">①</em> 行业</span>
+              <span>行业</span>
               <select
                 className={!clientIndustry ? 'placeholder-visible' : ''}
                 value={clientIndustry}
                 onChange={(event) => setClientIndustry(event.target.value)}
               >
-                <option value="" disabled>请选择行业</option>
+                <option value="" disabled>① 请选择行业</option>
                 {industries.map((item) => (
                   <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
               </select>
             </label>
             <label className="compact-field">
-              <span><em className="step-num">②</em> 纳税实体类型</span>
+              <span>纳税实体类型</span>
               <select
                 className={!clientEntityType ? 'placeholder-visible' : ''}
                 value={clientEntityType}
                 onChange={(event) => setClientEntityType(event.target.value)}
               >
-                <option value="" disabled>请选择实体类型</option>
+                <option value="" disabled>② 请选择实体类型</option>
                 {entityTypes.map((item) => (
                   <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
@@ -582,13 +582,13 @@ export function WorkspaceSidebar({
           </div>
           <div className="create-client-row3">
             <label className="compact-field">
-              <span><em className="step-num">③</em> 纳税人类型</span>
+              <span>纳税人类型</span>
               <select
                 className={!clientTaxpayerType ? 'placeholder-visible' : ''}
                 value={clientTaxpayerType}
                 onChange={(event) => setClientTaxpayerType(event.target.value)}
               >
-                <option value="" disabled>请选择</option>
+                <option value="" disabled>③ 请选择</option>
                 {constrainedTaxpayerTypes.map((item) => (
                   <option value={item.id} key={item.id}>
                     {item.label}
@@ -597,13 +597,13 @@ export function WorkspaceSidebar({
               </select>
             </label>
             <label className="compact-field">
-              <span><em className="step-num">④</em> 会计准则/制度</span>
+              <span>会计准则/制度</span>
               <select
                 className={!clientAccountingStandard ? 'placeholder-visible' : ''}
                 value={clientAccountingStandard}
                 onChange={(event) => setClientAccountingStandard(event.target.value)}
               >
-                <option value="" disabled>请选择</option>
+                <option value="" disabled>④ 请选择</option>
                 {constrainedAccountingStandards.map((item) => (
                   <option value={item.id} key={item.id}>
                     {item.label}
