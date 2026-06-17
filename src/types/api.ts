@@ -289,6 +289,7 @@ export interface RuleMeta {
   current_severity: 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
   status: RuleStatus;
   threshold?: number;
+  category?: string;
   industries: string[];
   taxpayer_types: string[];
   implemented?: boolean;
@@ -296,9 +297,9 @@ export interface RuleMeta {
 
 export interface RuleListResult {
   rules: RuleMeta[];
-  last_loaded_at: string;
-  config_version: string;
-  version: string;
+  last_loaded_at?: string;
+  config_version?: string;
+  version?: string;
 }
 
 export interface RuleUpdateParams {
@@ -379,18 +380,6 @@ export interface BatchTaskSummary {
     issues_total: { HIGH: number; MEDIUM: number; LOW: number; INFO: number };
     error_message?: string;
   }>;
-}
-
-/** 单条规则的元信息（供前端展示） */
-export interface RuleMeta {
-  rule_id: string;
-  name: string;
-  layer: 'L1' | 'L2' | 'L3';
-  category: string;
-  description: string;
-  default_severity: Severity;
-  enabled: boolean;
-  params: Record<string, unknown>;
 }
 
 /** 客户级别的规则覆盖 */

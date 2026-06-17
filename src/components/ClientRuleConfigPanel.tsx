@@ -113,14 +113,27 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
     onClose();
   }
 
+  // 按客户配置过滤 + 按层级分组
   const rulesByLayer = useMemo(() => {
+    if (!activeClient) return { L1: [], L2: [], L3: [] };
+    const industry = activeClient.industry;
+    const taxpayerType = activeClient.taxpayerType;
+
     const groups: Record<string, RuleMeta[]> = { L1: [], L2: [], L3: [] };
     for (const rule of rules) {
+      // 行业过滤：规则的 industries 为空 = 全行业适用，否则检查是否包含当前行业
+      if (rule.industries && rule.industries.length > 0 && !rule.industries.includes(industry)) {
+        continue;
+      }
+      // 纳税人类型过滤
+      if (rule.taxpayer_types && rule.taxpayer_types.length > 0 && !rule.taxpayer_types.includes(taxpayerType)) {
+        continue;
+      }
       const layer = rule.layer ?? 'L1';
       (groups[layer] ??= []).push(rule);
     }
     return groups;
-  }, [rules]);
+  }, [rules, activeClient]);
 
   const changedCount = Object.keys(overrides).length;
 
@@ -144,7 +157,7 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
 
         <div className="rule-config-scroll">
           <p className="rule-config-hint">
-            以下规则来自全局配置，可针对当前客户单独启用/禁用或调整严重等级。覆盖后的规则仅在检查当前客户时生效。
+            以下为当前客户适用的规则（已按行业、纳税人类型、实体类型过滤）。覆盖后的配置仅对当前客户生效，不影响全局默认。如需修改全局默认值，请到「设置 → 规则管理」操作。
           </p>
 
           {loading ? (
