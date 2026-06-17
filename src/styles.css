@@ -186,11 +186,11 @@ button {
 .sidebar-search {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: #fff;
   color: var(--ink);
-  padding: 10px 12px;
-  font-size: 13px;
+  padding: 6px 8px;
+  font-size: 12px;
   outline: none;
 }
 
@@ -221,21 +221,22 @@ button {
 
 .create-client-form {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
-  padding: 10px;
+  padding: 8px;
 }
 
 .create-client-form input,
 .create-client-form select {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 5px;
   background: white;
   color: var(--ink);
-  padding: 8px 9px;
+  font-size: 13px;
+  padding: 5px 7px;
   outline: none;
 }
 
@@ -246,29 +247,29 @@ button {
 
 .create-client-form .compact-field {
   display: grid;
-  gap: 5px;
+  gap: 3px;
+}
+
+.create-client-row3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 .create-client-form .compact-field span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-}
-
-.create-client-form div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
 }
 
 .create-client-form .workspace-root-picker {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px;
+  gap: 4px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 5px;
   background: #fbfdfc;
-  padding: 8px;
+  padding: 5px 7px;
 }
 
 .workspace-root-picker span,
@@ -278,7 +279,7 @@ button {
 
 .workspace-root-picker span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .workspace-root-picker strong {
@@ -286,14 +287,15 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .create-client-form button {
   border: 1px solid var(--line-strong);
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--surface-soft);
-  padding: 7px 8px;
+  padding: 5px 8px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -476,14 +478,14 @@ button {
 .client-item {
   position: relative;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 30px minmax(0, 1fr);
   align-items: start;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
-  padding: 10px;
+  padding: 8px;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
@@ -500,13 +502,13 @@ button {
 
 .client-avatar {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   background: #dde9e5;
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--green);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
 }
 
@@ -534,14 +536,15 @@ button {
   opacity: 0.86;
 }
 
-.client-industry {
-  width: 84px;
-  height: 26px;
+.client-industry-tag {
   flex-shrink: 0;
-  margin-top: 0;
-  border-radius: 7px;
-  padding: 3px 7px;
-  font-size: 11px;
+  border-radius: 5px;
+  background: var(--green-soft);
+  padding: 1px 6px;
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
 }
 
 .client-item em {
@@ -555,14 +558,14 @@ button {
 
 .client-more {
   position: absolute;
-  top: 7px;
-  right: 7px;
+  top: 5px;
+  right: 5px;
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   place-items: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
 }
@@ -629,13 +632,13 @@ button {
 
 .client-edit-panel {
   display: grid;
-  width: min(460px, calc(100vw - 42px));
-  gap: 12px;
+  width: min(420px, calc(100vw - 42px));
+  gap: 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 24px 60px rgb(31 42 42 / 0.2);
-  padding: 18px;
+  padding: 14px;
 }
 
 .client-edit-panel header,
@@ -643,12 +646,12 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .client-edit-panel header {
   border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
+  padding-bottom: 10px;
 }
 
 .client-edit-panel header span,
@@ -656,30 +659,31 @@ button {
 .edit-root-row span {
   display: block;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
 }
 
 .client-edit-panel h2 {
-  margin: 2px 0 0;
-  font-size: 20px;
+  margin: 1px 0 0;
+  font-size: 17px;
   letter-spacing: 0;
 }
 
 .client-edit-panel label,
 .edit-root-row {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .client-edit-panel input,
 .client-edit-panel select {
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 5px;
   background: #fff;
   color: var(--ink);
-  padding: 9px 10px;
+  font-size: 13px;
+  padding: 6px 8px;
   outline: none;
 }
 
@@ -690,9 +694,9 @@ button {
 
 .edit-root-row {
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 5px;
   background: #fbfdfc;
-  padding: 10px;
+  padding: 6px 8px;
 }
 
 .edit-root-row strong {
@@ -700,23 +704,24 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .edit-root-row button {
   justify-self: start;
   border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  border-radius: 5px;
   background: white;
   color: var(--green);
-  padding: 7px 10px;
+  padding: 5px 8px;
+  font-size: 12px;
   font-weight: 800;
 }
 
 .client-edit-panel footer {
   justify-content: flex-end;
   border-top: 1px solid var(--line);
-  padding-top: 12px;
+  padding-top: 10px;
 }
 
 /* === 字段映射面板 === */

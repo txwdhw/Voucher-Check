@@ -55,7 +55,6 @@ export function WorkspaceSidebar({
     createClient,
     deleteClient,
     updateClientInfo,
-    setIndustry,
     setFiles,
     addMessage,
     setActiveWorkspaceFolder
@@ -66,6 +65,7 @@ export function WorkspaceSidebar({
   const [isCreating, setIsCreating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientName, setClientName] = useState('');
+  const [clientIndustry, setClientIndustry] = useState(defaultIndustry);
   const [clientTaxpayerType, setClientTaxpayerType] = useState<TaxpayerType>(defaultTaxpayerType);
   const [clientAccountingStandard, setClientAccountingStandard] =
     useState<AccountingStandard>(defaultAccountingStandard);
@@ -186,12 +186,13 @@ export function WorkspaceSidebar({
       createClient({
         name,
         period: '未选择月份',
-        industry: defaultIndustry,
+        industry: clientIndustry,
         taxpayerType: clientTaxpayerType,
         accountingStandard: clientAccountingStandard,
         folder
       });
       setClientName('');
+      setClientIndustry(defaultIndustry);
       setClientTaxpayerType(defaultTaxpayerType);
       setClientAccountingStandard(defaultAccountingStandard);
       setSelectedRoot('');
@@ -471,8 +472,17 @@ export function WorkspaceSidebar({
             placeholder="客户公司名称"
             onChange={(event) => setClientName(event.target.value)}
           />
-          <label className="compact-field">
-            <span>纳税人类型</span>
+          <div className="create-client-row3">
+            <label className="compact-field">
+              <span>行业</span>
+              <select value={clientIndustry} onChange={(event) => setClientIndustry(event.target.value)}>
+                {industries.map((item) => (
+                  <option value={item.id} key={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="compact-field">
+              <span>纳税人类型</span>
             <select
               value={clientTaxpayerType}
               onChange={(event) => setClientTaxpayerType(event.target.value as TaxpayerType)}
@@ -484,6 +494,7 @@ export function WorkspaceSidebar({
               ))}
             </select>
           </label>
+          </div>
           <label className="compact-field">
             <span>会计准则/制度</span>
             <select
@@ -552,23 +563,7 @@ export function WorkspaceSidebar({
                 <span className="client-copy">
                   <span className="client-name-row">
                     <strong>{client.shortName}</strong>
-                    {client.id === activeClientId ? (
-                      <select
-                        className="client-industry"
-                        value={client.industry}
-                        onClick={(event) => event.stopPropagation()}
-                        onChange={(event) => {
-                          event.stopPropagation();
-                          setIndustry(event.target.value);
-                        }}
-                      >
-                        {industries.map((item) => (
-                          <option value={item.id} key={item.id}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : null}
+                    <span className="client-industry-tag">{industries.find((i) => i.id === client.industry)?.label ?? client.industry}</span>
                   </span>
                   <small>{statusText[client.status]}</small>
                   <small>
