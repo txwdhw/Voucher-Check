@@ -125,6 +125,11 @@ export function InputBar() {
     addMessage(userMessage);
     setDraft('');
 
+    if (isClearConversationIntent(text)) {
+      clearCurrentConversation();
+      return;
+    }
+
     if (isClearArtifactsIntent(text)) {
       clearCurrentArtifacts();
       return;
@@ -288,6 +293,33 @@ export function InputBar() {
     });
   }
 
+  function clearCurrentConversation() {
+    if (!activeClientId) return;
+    const store = useChatStore.getState();
+    const data = store.workspaceData[activeClientId];
+    const welcomeMessage = {
+      id: `welcome-${Date.now()}`,
+      role: 'assistant' as const,
+      content: activeClient
+        ? `已回到 ${activeClient.shortName} 的初始对话状态。右键客户卡片选择要分析的月份文件夹或文件。`
+        : '已清空对话记录。右键客户卡片选择要分析的月份文件夹或文件。',
+    };
+    useChatStore.setState({
+      messages: [welcomeMessage],
+      activeReport: null,
+      files: [],
+      workspaceData: {
+        ...store.workspaceData,
+        [activeClientId]: {
+          ...(data ?? { files: [], activeReport: null, folder: null, messages: [] }),
+          messages: [welcomeMessage],
+          activeReport: null,
+          files: [],
+        },
+      },
+    });
+  }
+
   /** 用户显式要求生成大白话报告时调用 */
   async function generateReportFromActive() {
     if (!activeReport) {
@@ -436,6 +468,17 @@ function isVoucherAnalysisIntent(text: string) {
     normalized.includes('做凭证分析') ||
     normalized.includes('开始凭证分析') ||
     normalized.includes('检查凭证')
+  );
+}
+
+function isClearConversationIntent(text: string) {
+  const normalized = text.replace(/\s+/g, '');
+  return (
+    normalized === '清除对话' ||
+    normalized === '清空对话' ||
+    normalized === '清除聊天' ||
+    normalized === '清空聊天' ||
+    normalized === '重置对话'
   );
 }
 
