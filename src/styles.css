@@ -245,6 +245,10 @@ button {
   border-color: var(--green);
 }
 
+.create-client-form select.placeholder-visible {
+  color: #a0adaa;
+}
+
 .create-client-form .compact-field {
   display: grid;
   gap: 3px;

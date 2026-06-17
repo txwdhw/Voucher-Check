@@ -65,10 +65,9 @@ export function WorkspaceSidebar({
   const [isCreating, setIsCreating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientName, setClientName] = useState('');
-  const [clientIndustry, setClientIndustry] = useState(defaultIndustry);
-  const [clientTaxpayerType, setClientTaxpayerType] = useState<TaxpayerType>(defaultTaxpayerType);
-  const [clientAccountingStandard, setClientAccountingStandard] =
-    useState<AccountingStandard>(defaultAccountingStandard);
+  const [clientIndustry, setClientIndustry] = useState('');
+  const [clientTaxpayerType, setClientTaxpayerType] = useState('');
+  const [clientAccountingStandard, setClientAccountingStandard] = useState('');
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
   const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
@@ -170,7 +169,7 @@ export function WorkspaceSidebar({
   async function submitClient(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = clientName.trim();
-    if (!name) {
+    if (!name || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard) {
       return;
     }
 
@@ -187,14 +186,14 @@ export function WorkspaceSidebar({
         name,
         period: '未选择月份',
         industry: clientIndustry,
-        taxpayerType: clientTaxpayerType,
-        accountingStandard: clientAccountingStandard,
+        taxpayerType: clientTaxpayerType as TaxpayerType,
+        accountingStandard: clientAccountingStandard as AccountingStandard,
         folder
       });
       setClientName('');
-      setClientIndustry(defaultIndustry);
-      setClientTaxpayerType(defaultTaxpayerType);
-      setClientAccountingStandard(defaultAccountingStandard);
+      setClientIndustry('');
+      setClientTaxpayerType('');
+      setClientAccountingStandard('');
       setSelectedRoot('');
       setIsCreating(false);
     } finally {
@@ -475,7 +474,12 @@ export function WorkspaceSidebar({
           <div className="create-client-row3">
             <label className="compact-field">
               <span>行业</span>
-              <select value={clientIndustry} onChange={(event) => setClientIndustry(event.target.value)}>
+              <select
+                className={!clientIndustry ? 'placeholder-visible' : ''}
+                value={clientIndustry}
+                onChange={(event) => setClientIndustry(event.target.value)}
+              >
+                <option value="" disabled>请选择行业</option>
                 {industries.map((item) => (
                   <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
@@ -484,9 +488,11 @@ export function WorkspaceSidebar({
             <label className="compact-field">
               <span>纳税人类型</span>
             <select
+              className={!clientTaxpayerType ? 'placeholder-visible' : ''}
               value={clientTaxpayerType}
-              onChange={(event) => setClientTaxpayerType(event.target.value as TaxpayerType)}
+              onChange={(event) => setClientTaxpayerType(event.target.value)}
             >
+              <option value="" disabled>请选择</option>
               {taxpayerTypes.map((item) => (
                 <option value={item.id} key={item.id}>
                   {item.label}
@@ -498,9 +504,11 @@ export function WorkspaceSidebar({
           <label className="compact-field">
             <span>会计准则/制度</span>
             <select
+              className={!clientAccountingStandard ? 'placeholder-visible' : ''}
               value={clientAccountingStandard}
-              onChange={(event) => setClientAccountingStandard(event.target.value as AccountingStandard)}
+              onChange={(event) => setClientAccountingStandard(event.target.value)}
             >
+              <option value="" disabled>请选择</option>
               {accountingStandards.map((item) => (
                 <option value={item.id} key={item.id}>
                   {item.label}
@@ -516,7 +524,7 @@ export function WorkspaceSidebar({
             </button>
           </div>
           <div>
-            <button type="submit" disabled={isSubmitting || !clientName.trim()}>
+            <button type="submit" disabled={isSubmitting || !clientName.trim() || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard}>
               {isSubmitting ? '创建中' : '创建'}
             </button>
             <button type="button" disabled={isSubmitting} onClick={() => setIsCreating(false)}>
