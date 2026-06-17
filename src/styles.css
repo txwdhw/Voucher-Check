@@ -3196,16 +3196,32 @@ select,
 /* === 客户规则配置面板 === */
 
 .rule-config-panel {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   width: min(520px, calc(100vw - 42px));
   max-height: 82vh;
-  overflow-y: auto;
-  gap: 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 24px 60px rgb(31 42 42 / 0.2);
   padding: 14px;
+  gap: 10px;
+}
+
+.rule-config-panel > header {
+  flex-shrink: 0;
+}
+
+.rule-config-panel > footer {
+  flex-shrink: 0;
+}
+
+.rule-config-scroll {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  gap: 10px;
 }
 
 .rule-config-panel header {

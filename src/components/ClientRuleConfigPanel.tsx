@@ -142,42 +142,43 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
           </button>
         </header>
 
-        <p className="rule-config-hint">
-          以下规则来自全局配置，可针对当前客户单独启用/禁用或调整严重等级。覆盖后的规则仅在检查当前客户时生效。
-        </p>
+        <div className="rule-config-scroll">
+          <p className="rule-config-hint">
+            以下规则来自全局配置，可针对当前客户单独启用/禁用或调整严重等级。覆盖后的规则仅在检查当前客户时生效。
+          </p>
 
-        {loading ? (
-          <div className="rule-config-status">正在加载规则列表…</div>
-        ) : error ? (
-          <div className="rule-config-status error">
-            <span>{error}</span>
-            <button type="button" className="secondary-button" onClick={() => void loadRules()}>重试</button>
-          </div>
-        ) : (
-          <>
-            {(['L1', 'L2', 'L3'] as const).map((layer) => {
-              const layerRules = rulesByLayer[layer];
-              if (!layerRules.length) return null;
-              const open = expandedLayer[layer];
+          {loading ? (
+            <div className="rule-config-status">正在加载规则列表…</div>
+          ) : error ? (
+            <div className="rule-config-status error">
+              <span>{error}</span>
+              <button type="button" className="secondary-button" onClick={() => void loadRules()}>重试</button>
+            </div>
+          ) : (
+            <>
+              {(['L1', 'L2', 'L3'] as const).map((layer) => {
+                const layerRules = rulesByLayer[layer];
+                if (!layerRules.length) return null;
+                const open = expandedLayer[layer];
 
-              return (
-                <section className="rule-layer-group" key={layer}>
-                  <button
-                    type="button"
-                    className="rule-layer-header"
-                    onClick={() => setExpandedLayer((prev) => ({ ...prev, [layer]: !prev[layer] }))}
-                  >
-                    <span className="layer-badge" style={{ background: LAYER_COLORS[layer] }}>
-                      {layer}
-                    </span>
-                    <span className="layer-label">{LAYER_LABELS[layer]}</span>
-                    <em className="layer-count">{layerRules.length} 条</em>
-                    <span className="layer-toggle">{open ? '⌃' : '⌄'}</span>
-                  </button>
+                return (
+                  <section className="rule-layer-group" key={layer}>
+                    <button
+                      type="button"
+                      className="rule-layer-header"
+                      onClick={() => setExpandedLayer((prev) => ({ ...prev, [layer]: !prev[layer] }))}
+                    >
+                      <span className="layer-badge" style={{ background: LAYER_COLORS[layer] }}>
+                        {layer}
+                      </span>
+                      <span className="layer-label">{LAYER_LABELS[layer]}</span>
+                      <em className="layer-count">{layerRules.length} 条</em>
+                      <span className="layer-toggle">{open ? '⌃' : '⌄'}</span>
+                    </button>
 
-                  {open ? (
-                    <div className="rule-list">
-                      {layerRules.map((rule) => {
+                    {open ? (
+                      <div className="rule-list">
+                        {layerRules.map((rule) => {
                         const override = overrides[rule.rule_id];
                         const isDisabled = override?.enabled === false;
                         const effectiveSeverity = override?.severity ?? rule.default_severity;
@@ -233,6 +234,7 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
             })}
           </>
         )}
+        </div>
 
         <footer>
           <span className="override-summary">
