@@ -300,9 +300,7 @@ export function InputBar() {
     const welcomeMessage = {
       id: `welcome-${Date.now()}`,
       role: 'assistant' as const,
-      content: activeClient
-        ? `已回到 ${activeClient.shortName} 的初始对话状态。右键客户卡片选择要分析的月份文件夹或文件。`
-        : '已清空对话记录。右键客户卡片选择要分析的月份文件夹或文件。',
+      content: '请问有什么可以帮你的吗？',
     };
     useChatStore.setState({
       messages: [welcomeMessage],
