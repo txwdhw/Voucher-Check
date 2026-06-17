@@ -46,6 +46,25 @@ function formatEntityType(id: EntityType): string {
   return entityTypes.find((e) => e.id === id)?.label ?? id;
 }
 
+/** 实体类型 → 推荐纳税人类型 + 会计准则 */
+function getEntityDefaults(entityType: EntityType | ''): { taxpayerType: string; accountingStandard: string } | null {
+  switch (entityType) {
+    case 'high_tech':
+      // 高新技术企业：必须是企业会计准则 + 一般纳税人
+      return { taxpayerType: 'general_vat', accountingStandard: 'enterprise_standard' };
+    case 'corporate':
+      return { taxpayerType: 'general_vat', accountingStandard: 'enterprise_standard' };
+    case 'small_low_profit':
+      return { taxpayerType: 'small_scale_vat', accountingStandard: 'small_business_standard' };
+    case 'individual_business':
+    case 'sole_proprietorship':
+    case 'partnership':
+      return { taxpayerType: 'small_scale_vat', accountingStandard: 'small_business_standard' };
+    default:
+      return null;
+  }
+}
+
 interface WorkspaceSidebarProps {
   onOpenSettings: () => void;
   onToggle: () => void;
@@ -86,6 +105,15 @@ export function WorkspaceSidebar({
   const [clientTaxpayerType, setClientTaxpayerType] = useState('');
   const [clientAccountingStandard, setClientAccountingStandard] = useState('');
   const [clientEntityType, setClientEntityType] = useState('');
+
+  // 实体类型 → 智能联动推荐值
+  useEffect(() => {
+    const recommendation = getEntityDefaults(clientEntityType as EntityType | '');
+    if (!recommendation) return;
+    setClientTaxpayerType(recommendation.taxpayerType);
+    setClientAccountingStandard(recommendation.accountingStandard);
+  }, [clientEntityType]);
+
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
   const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
