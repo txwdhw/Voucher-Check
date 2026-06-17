@@ -178,7 +178,8 @@ def run_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         return build_check_report(params, import_result, [])
 
     progress(task_id, "L1", "执行借贷平衡和摘要完整性检查", 55)
-    findings = run_l1_checks(import_result.lines)
+    industry = params.get("industry") or "manufacturing"
+    findings = run_l1_checks(import_result.lines, industry=industry)
 
     progress(task_id, "L2", "执行纳税人类型、行业和会计准则适配检查", 70)
     findings.extend(

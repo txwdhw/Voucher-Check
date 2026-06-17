@@ -88,7 +88,11 @@ def run_combined_checks(
         for rule in l1_rules:
             if rule["rule_id"] not in enabled_rule_ids:
                 continue
-            findings.extend(_run_rule(rule, lines, thresholds, alias))
+            # 注入行业参数，供适配器按行业差异化阈值
+            rule_with_industry = dict(rule)
+            rule_with_industry.setdefault("params", {})
+            rule_with_industry["params"]["industry"] = industry
+            findings.extend(_run_rule(rule_with_industry, lines, thresholds, alias))
 
     # L2 - 行业 + 税务
     if "L2" in layer_set:

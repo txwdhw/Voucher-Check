@@ -49,12 +49,12 @@ from .rules_l2 import (
 
 # L1 适配器
 def adapter_voucher_no_gap(lines, params, alias):  # noqa: ARG001
-    threshold = params.get("tolerance", 1)
     return check_non_contiguous_voucher_no(lines)
 
 
 def adapter_voucher_sequence(lines, params, alias):  # noqa: ARG001
-    return check_voucher_sequence(lines)
+    severity = params.get("default_severity", "LOW")
+    return check_voucher_sequence(lines, severity=severity)
 
 
 def adapter_voucher_date_order(lines, params, alias):  # noqa: ARG001
@@ -70,11 +70,12 @@ def adapter_debit_credit_balance(lines, params, alias):  # noqa: ARG001
 
 
 def adapter_single_line_voucher(lines, params, alias):  # noqa: ARG001
-    return check_single_line_voucher(lines)
+    industry = params.get("industry", "manufacturing")
+    return check_single_line_voucher(lines, industry=industry)
 
 
 def adapter_summary_completeness(lines, params, alias):  # noqa: ARG001
-    threshold = params.get("empty_ratio_threshold", 0.05)
+    threshold = params.get("empty_ratio_threshold", 0.30)
     return _check_summary_completeness(lines, threshold=threshold)
 
 

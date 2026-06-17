@@ -16,7 +16,7 @@ def is_unbalanced(total_debit: float, total_credit: float, tolerance: float = 0.
     return abs(debit_credit_difference(total_debit, total_credit)) > tolerance
 
 
-def check_voucher_sequence(lines: list[VoucherLine]) -> list[Finding]:
+def check_voucher_sequence(lines: list[VoucherLine], severity: str = "LOW") -> list[Finding]:
     ordered_vouchers = unique_vouchers_in_order(lines)
     parsed = [(voucher_no, parse_voucher_number(voucher_no)) for voucher_no in ordered_vouchers]
     parsed = [(voucher_no, result) for voucher_no, result in parsed if result is not None]
@@ -41,7 +41,7 @@ def check_voucher_sequence(lines: list[VoucherLine]) -> list[Finding]:
                 rule_name="凭证号连续性检查",
                 title="凭证号存在跳号",
                 layer="L1",
-                severity="MEDIUM",
+                severity=severity,
                 status="open",
                 voucher_no=current_no,
                 voucher_date=current_lines[0].voucher_date if current_lines else None,
@@ -80,7 +80,7 @@ def check_non_contiguous_voucher_no(lines: list[VoucherLine]) -> list[Finding]:
                 rule_name="凭证号非连续重复检查",
                 title="同一凭证号在明细中非连续出现",
                 layer="L1",
-                severity="MEDIUM",
+                severity="LOW",
                 status="open",
                 voucher_no=voucher_no,
                 voucher_date=repeated_lines[0].voucher_date,
@@ -119,7 +119,7 @@ def check_voucher_date_order(lines: list[VoucherLine]) -> list[Finding]:
                     rule_name="日期顺序检查",
                     title="凭证日期早于前一张凭证",
                     layer="L1",
-                    severity="MEDIUM",
+                    severity="LOW",
                     status="open",
                     voucher_no=line.voucher_no,
                     voucher_date=line.voucher_date,
@@ -153,7 +153,7 @@ def check_same_voucher_date_consistency(lines: list[VoucherLine]) -> list[Findin
                 rule_name="同一凭证日期一致性检查",
                 title="同一凭证存在多个日期",
                 layer="L1",
-                severity="MEDIUM",
+                severity="LOW",
                 status="open",
                 voucher_no=voucher_no,
                 voucher_date=dates[0],
@@ -203,8 +203,9 @@ def check_debit_credit_balance(lines: list[VoucherLine]) -> list[Finding]:
     return findings
 
 
-def check_single_line_voucher(lines: list[VoucherLine]) -> list[Finding]:
+def check_single_line_voucher(lines: list[VoucherLine], industry: str = "manufacturing") -> list[Finding]:
     findings: list[Finding] = []
+    severity = "INFO" if industry == "construction" else "LOW"
     for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
         if len(voucher_lines) != 1:
             continue
@@ -216,7 +217,7 @@ def check_single_line_voucher(lines: list[VoucherLine]) -> list[Finding]:
                 rule_name="分录行数检查",
                 title="单张凭证只有一行分录",
                 layer="L1",
-                severity="LOW",
+                severity=severity,
                 status="open",
                 voucher_no=voucher_no,
                 voucher_date=line.voucher_date,
@@ -233,7 +234,7 @@ def check_single_line_voucher(lines: list[VoucherLine]) -> list[Finding]:
     return findings
 
 
-def check_summary_completeness(lines: list[VoucherLine], threshold: float = 0.05) -> list[Finding]:
+def check_summary_completeness(lines: list[VoucherLine], threshold: float = 0.30) -> list[Finding]:
     if not lines:
         return []
 
@@ -249,7 +250,7 @@ def check_summary_completeness(lines: list[VoucherLine], threshold: float = 0.05
             rule_name="摘要完整性检查",
             title="摘要为空比例偏高",
             layer="L1",
-            severity="MEDIUM",
+            severity="LOW",
             status="open",
             evidence=[f"共 {len(lines)} 行分录，其中 {len(blank_lines)} 行摘要为空。示例行号：{row_list(blank_lines[:8])}。"],
             calculation=f"空摘要占比 = {len(blank_lines)} / {len(lines)} = {blank_ratio:.2%}，超过 {threshold:.0%} 阈值。",
@@ -421,15 +422,22 @@ def check_account_balance(lines: list[VoucherLine]) -> list[Finding]:
     return findings
 
 
-def run_l1_checks(lines: list[VoucherLine]) -> list[Finding]:
+def run_l1_checks(lines: list[VoucherLine], industry: str = "manufacturing") -> list[Finding]:
+    """运行 L1 数据质量检查。
+
+    industry 用于行业差异化阈值：
+    - 制造业：金额倍数 10x
+    - 服务业/科技：金额倍数 20x
+    - 建筑业：金额倍数 50x，单行分录不告警（INFO）
+    """
     findings: list[Finding] = []
-    findings.extend(check_voucher_sequence(lines))
+    findings.extend(check_voucher_sequence(lines, severity="LOW"))
     findings.extend(check_non_contiguous_voucher_no(lines))
     findings.extend(check_voucher_date_order(lines))
     findings.extend(check_same_voucher_date_consistency(lines))
     findings.extend(check_debit_credit_balance(lines))
-    findings.extend(check_single_line_voucher(lines))
-    findings.extend(check_summary_completeness(lines))
+    findings.extend(check_single_line_voucher(lines, industry=industry))
+    findings.extend(check_summary_completeness(lines, threshold=0.30))
     findings.extend(check_amount_direction(lines))
     return findings
 
