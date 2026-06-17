@@ -32,6 +32,7 @@ export function InputBar() {
   const files = activeClientId ? workspaceData[activeClientId]?.files ?? [] : [];
   const reportModel = resolveModelForTask(activeModelId, 'report-summary');
   const addArtifact = useArtifactStore((state) => state.addArtifact);
+  const clearArtifacts = useArtifactStore((state) => state.clearArtifacts);
 
   function ensureConversationScope() {
     if (activeClientId) {
@@ -123,6 +124,11 @@ export function InputBar() {
 
     addMessage(userMessage);
     setDraft('');
+
+    if (isClearArtifactsIntent(text)) {
+      clearCurrentArtifacts();
+      return;
+    }
 
     if (isGenerateReportIntent(text)) {
       await generateReportFromActive();
@@ -270,6 +276,16 @@ export function InputBar() {
       setRunning(false);
       setProgress(null);
     }
+  }
+
+  function clearCurrentArtifacts() {
+    if (!activeClientId) return;
+    clearArtifacts(activeClientId);
+    addMessage({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      content: '已清空当前客户的所有产出文档。',
+    });
   }
 
   /** 用户显式要求生成大白话报告时调用 */
@@ -420,6 +436,16 @@ function isVoucherAnalysisIntent(text: string) {
     normalized.includes('做凭证分析') ||
     normalized.includes('开始凭证分析') ||
     normalized.includes('检查凭证')
+  );
+}
+
+function isClearArtifactsIntent(text: string) {
+  const normalized = text.replace(/\s+/g, '');
+  return (
+    normalized === '清空文档' ||
+    normalized === '清空产出' ||
+    normalized === '清除文档' ||
+    normalized === '清空报告'
   );
 }
 

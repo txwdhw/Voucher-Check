@@ -15,6 +15,7 @@ interface ArtifactState {
   }) => GeneratedArtifact;
   setActiveArtifact: (artifactId: string | null) => void;
   getArtifacts: (scopeId: string) => GeneratedArtifact[];
+  clearArtifacts: (scopeId: string) => void;
 }
 
 export const useArtifactStore = create<ArtifactState>()(
@@ -38,7 +39,15 @@ export const useArtifactStore = create<ArtifactState>()(
         return artifact;
       },
       setActiveArtifact: (artifactId) => set({ activeArtifactId: artifactId }),
-      getArtifacts: (scopeId) => get().artifacts.filter((artifact) => artifact.scopeId === scopeId)
+      getArtifacts: (scopeId) => get().artifacts.filter((artifact) => artifact.scopeId === scopeId),
+      clearArtifacts: (scopeId) =>
+        set((state) => ({
+          artifacts: state.artifacts.filter((a) => a.scopeId !== scopeId),
+          activeArtifactId:
+            state.activeArtifactId && state.artifacts.find((a) => a.id === state.activeArtifactId)
+              ? state.activeArtifactId
+              : null,
+        })),
     }),
     {
       name: 'voucher-ai-artifacts',
