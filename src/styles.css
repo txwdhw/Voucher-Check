@@ -260,7 +260,7 @@ button {
   gap: 6px;
 }
 
-.constraint-hint {
+.create-client-form .compact-field .constraint-hint {
   color: var(--red);
   font-size: 10px;
   font-weight: 400;

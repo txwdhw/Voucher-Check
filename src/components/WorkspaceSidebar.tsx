@@ -567,52 +567,54 @@ export function WorkspaceSidebar({
               </select>
             </label>
             <label className="compact-field">
-              <span>纳税人类型</span>
-            <select
-              className={!clientTaxpayerType ? 'placeholder-visible' : ''}
-              value={clientTaxpayerType}
-              onChange={(event) => setClientTaxpayerType(event.target.value)}
-            >
-              <option value="" disabled>请选择</option>
-              {constrainedTaxpayerTypes.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <span>纳税实体类型</span>
+              <select
+                className={!clientEntityType ? 'placeholder-visible' : ''}
+                value={clientEntityType}
+                onChange={(event) => setClientEntityType(event.target.value)}
+              >
+                <option value="" disabled>请选择实体类型</option>
+                {entityTypes.map((item) => (
+                  <option value={item.id} key={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
-          <label className="compact-field">
-            <span>会计准则/制度</span>
-            <select
-              className={!clientAccountingStandard ? 'placeholder-visible' : ''}
-              value={clientAccountingStandard}
-              onChange={(event) => setClientAccountingStandard(event.target.value)}
-            >
-              <option value="" disabled>请选择</option>
-              {constrainedAccountingStandards.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            {clientEntityType === 'high_tech' ? (
-              <span className="constraint-hint">* 高新技术企业须使用企业会计准则</span>
-            ) : null}
-          </label>
-          <label className="compact-field">
-            <span>纳税实体类型</span>
-            <select
-              className={!clientEntityType ? 'placeholder-visible' : ''}
-              value={clientEntityType}
-              onChange={(event) => setClientEntityType(event.target.value)}
-            >
-              <option value="" disabled>请选择实体类型</option>
-              {entityTypes.map((item) => (
-                <option value={item.id} key={item.id}>{item.label}</option>
-              ))}
-            </select>
-          </label>
+          <div className="create-client-row3">
+            <label className="compact-field">
+              <span>纳税人类型</span>
+              <select
+                className={!clientTaxpayerType ? 'placeholder-visible' : ''}
+                value={clientTaxpayerType}
+                onChange={(event) => setClientTaxpayerType(event.target.value)}
+              >
+                <option value="" disabled>请选择</option>
+                {constrainedTaxpayerTypes.map((item) => (
+                  <option value={item.id} key={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="compact-field">
+              <span>会计准则/制度</span>
+              <select
+                className={!clientAccountingStandard ? 'placeholder-visible' : ''}
+                value={clientAccountingStandard}
+                onChange={(event) => setClientAccountingStandard(event.target.value)}
+              >
+                <option value="" disabled>请选择</option>
+                {constrainedAccountingStandards.map((item) => (
+                  <option value={item.id} key={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              {clientEntityType === 'high_tech' ? (
+                <span className="constraint-hint">* 高新技术企业须使用企业会计准则</span>
+              ) : null}
+            </label>
+          </div>
           <div className="workspace-root-picker">
             <span>客户工作空间</span>
             <strong title={selectedRoot || workspaceRoot}>{selectedRoot || workspaceRoot}</strong>
@@ -800,6 +802,15 @@ export function WorkspaceSidebar({
             </label>
 
             <label>
+              <span>纳税实体类型</span>
+              <select value={editEntityType} onChange={(event) => setEditEntityType(event.target.value as EntityType)}>
+                {entityTypes.map((item) => (
+                  <option value={item.id} key={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
+
+            <label>
               <span>纳税人类型</span>
               <select
                 value={editTaxpayerType}
@@ -823,15 +834,6 @@ export function WorkspaceSidebar({
                   <option value={item.id} key={item.id}>
                     {item.label}
                   </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              <span>纳税实体类型</span>
-              <select value={editEntityType} onChange={(event) => setEditEntityType(event.target.value as EntityType)}>
-                {entityTypes.map((item) => (
-                  <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
               </select>
             </label>
