@@ -119,27 +119,114 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
     findings = report.get("findings") or []
     import_errors = report.get("import_errors") or []
     input_files = report.get("input_files") or []
+    score = report.get("score", 0)
+
+    # 总体评价
+    if score >= 90:
+        opinion = "账做得比较规范，没什么大问题。"
+    elif score >= 70:
+        opinion = "整体还行，有几个地方需要注意一下。"
+    elif score >= 50:
+        opinion = "存在一些问题，建议抽时间看看。"
+    else:
+        opinion = "问题比较多，可能需要仔细检查一遍。"
 
     lines = [
-        "# 凭证检查报告",
+        f"# {report.get('industry', '')}行业 · 凭证检查报告",
         "",
-        "## 一、检查概览",
-        "",
-        f"- 报告编号：{report.get('report_id', '')}",
-        f"- 生成时间：{report.get('created_at', '')}",
-        f"- 行业：{report.get('industry', '')}",
-        f"- 纳税人类型：{format_taxpayer_type(report.get('taxpayer_type', 'general_vat'))}",
-        f"- 会计准则/制度：{format_accounting_standard(report.get('accounting_standard', 'enterprise_standard'))}",
-        f"- 完整性评分：{report.get('score', 0)}/100",
-        f"- 风险统计：高 {issues.get('HIGH', 0)}，中 {issues.get('MEDIUM', 0)}，低 {issues.get('LOW', 0)}，提示 {issues.get('INFO', 0)}",
+        f"检查时间：{report.get('created_at', '')[:10]}",
+        f"整体评分：{score} 分（满分 100）",
+        f"总体评价：{opinion}",
         "",
     ]
 
-    lines.extend(render_input_files(input_files))
-    lines.extend(render_import_errors(import_errors))
-    lines.extend(render_finding_summary(findings))
-    lines.extend(render_finding_details(findings))
-    lines.extend(render_review_actions(findings, import_errors))
+    # 一句话总结
+    high = issues.get("HIGH", 0)
+    medium = issues.get("MEDIUM", 0)
+    low = issues.get("LOW", 0)
+    info = issues.get("INFO", 0)
+
+    if high + medium + low + info == 0:
+        lines.append("这次检查没发现什么问题，账目看起来是干净的。")
+    else:
+        parts = []
+        if high:
+            parts.append(f"{high} 个需要马上处理的问题")
+        if medium:
+            parts.append(f"{medium} 个建议关注的问题")
+        if low:
+            parts.append(f"{low} 个小问题")
+        if info:
+            parts.append(f"{info} 个提示")
+        lines.append(f"这次检查共发现{'、'.join(parts)}。")
+    lines.append("")
+
+    # 文件信息
+    if input_files:
+        names = [f.get("name", "") for f in input_files if f.get("name")]
+        if names:
+            lines.append(f"检查的文件：{'、'.join(names)}")
+            lines.append("")
+
+    # 导入问题用大白话
+    if import_errors:
+        lines.append("## 文件读取时遇到以下问题")
+        lines.append("")
+        for e in import_errors:
+            msg = e.get("message", "")
+            # 翻译常见错误
+            if "余额表" in msg:
+                lines.append(f"- 科目余额表读取出了一点问题：{msg.replace('余额表：', '')}")
+            elif "缺少必填字段" in msg:
+                field = e.get("field", "某个字段")
+                lines.append(f"- Excel 表头里没找到「{field}」这一列，需要做一下字段映射")
+            elif "文件不存在" in msg:
+                lines.append(f"- 文件没找到，可能被移动或删除了")
+            else:
+                lines.append(f"- {msg}")
+        lines.append("")
+
+    # 问题详情
+    if findings:
+        lines.append("## 发现的具体问题")
+        lines.append("")
+        for i, f in enumerate(findings, 1):
+            severity_label = {"HIGH": "🔴 需处理", "MEDIUM": "🟡 要留意", "LOW": "🟢 小提示", "INFO": "ℹ️ 供参考"}.get(f.get("severity", ""), "")
+            lines.append(f"### {i}. {severity_label} —— {f.get('title') or f.get('rule_name', '')}")
+            lines.append("")
+            if f.get("voucher_no"):
+                lines.append(f"涉及的凭证：{f.get('voucher_no')}（日期 {f.get('voucher_date', '')}）")
+            if f.get("account_name"):
+                lines.append(f"涉及的科目：{f.get('account_name')}")
+            if f.get("amount"):
+                lines.append(f"涉及的金额：{f.get('amount'):,.2f} 元")
+            lines.append("")
+
+            # 用大白话解释
+            evidence_list = f.get("evidence") or []
+            if evidence_list:
+                lines.append("**为什么会有这个问题：**")
+                for ev in evidence_list:
+                    lines.append(f"- {ev}")
+                lines.append("")
+
+            recommendation = f.get("recommendation", "")
+            if recommendation:
+                lines.append(f"**建议怎么处理：**{recommendation}")
+                lines.append("")
+
+    # 下一步
+    lines.append("## 接下来怎么处理")
+    lines.append("")
+    if high:
+        lines.append(f"1. 先把 {high} 个标红的问题处理掉，这些可能会影响报税或财务报表。")
+    if medium:
+        lines.append(f"2. 然后再看 {medium} 个标黄的问题，这些虽然不紧急但建议搞清楚原因。")
+    if low:
+        lines.append(f"3. 最后有时间的话可以扫一眼 {low} 个小提示。")
+    if not findings:
+        lines.append("当前没发现问题，如果有历史数据的话可以做一下前后对比，会更放心。")
+    lines.append("")
 
     return "\n".join(lines).strip() + "\n"
 

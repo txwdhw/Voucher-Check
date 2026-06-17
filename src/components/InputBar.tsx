@@ -124,6 +124,11 @@ export function InputBar() {
     addMessage(userMessage);
     setDraft('');
 
+    if (isGenerateReportIntent(text)) {
+      await generateReportFromActive();
+      return;
+    }
+
     if (isVoucherAnalysisIntent(text)) {
       await runVoucherAnalysisFromMessage();
       return;
@@ -245,23 +250,18 @@ export function InputBar() {
           period: activeClient.period
         }));
       setActiveWorkspaceFolder(folder);
-      const reportPath = await window.voucherAI.saveWorkspaceReport({
+      // 仅保存 JSON 报告到磁盘，不自动展示大白话报告
+      await window.voucherAI.saveWorkspaceReport({
         periodPath: folder.periodPath,
         report
       });
-      if (report.markdown_report?.trim()) {
-        addArtifact({
-          scopeId: activeClient.id,
-          type: 'markdown',
-          title: filenameFromPath(reportPath) || `${activeClient.name} ${activeClient.period} 检查报告`,
-          content: report.markdown_report,
-          sourcePrompt: '凭证分析'
-        });
-      }
+      const highCount = report.issues_by_severity.HIGH ?? 0;
+      const mediumCount = report.issues_by_severity.MEDIUM ?? 0;
+      const lowCount = report.issues_by_severity.LOW ?? 0;
       addMessage({
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: `凭证分析完成。报告已保存：${reportPath}`
+        content: `检查完成。发现 ${highCount} 个高风险、${mediumCount} 个中风险、${lowCount} 个低风险问题。如需查看详细报告，请输入「生成检查报告」。`
       });
     } catch (error) {
       addMessage({
@@ -273,6 +273,55 @@ export function InputBar() {
       setRunning(false);
       setProgress(null);
     }
+  }
+
+  /** 用户显式要求生成大白话报告时调用 */
+  async function generateReportFromActive() {
+    if (!activeReport) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '还没有检查报告，请先对客户执行「凭证检查」。',
+      });
+      return;
+    }
+    if (!activeClient) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '请先选择客户。',
+      });
+      return;
+    }
+
+    // 调用引擎重新生成 markdown 报告（使用已缓存的报告数据）
+    const report = activeReport;
+    const folder =
+      activeFolder ??
+      (await window.voucherAI.ensureWorkspaceFolder({
+        rootPath: workspaceRoot,
+        clientName: activeClient.name,
+        period: activeClient.period,
+      }));
+    setActiveWorkspaceFolder(folder);
+    const reportPath = await window.voucherAI.saveWorkspaceReport({
+      periodPath: folder.periodPath,
+      report,
+    });
+    if (report.markdown_report?.trim()) {
+      addArtifact({
+        scopeId: activeClient.id,
+        type: 'markdown',
+        title: `${activeClient.name} ${activeClient.period} 检查报告`,
+        content: report.markdown_report,
+        sourcePrompt: '生成检查报告',
+      });
+    }
+    addMessage({
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      content: `报告已生成：${reportPath}`,
+    });
   }
 
   async function previewSelectedFiles(
@@ -374,6 +423,17 @@ function isVoucherAnalysisIntent(text: string) {
     normalized.includes('做凭证分析') ||
     normalized.includes('开始凭证分析') ||
     normalized.includes('检查凭证')
+  );
+}
+
+function isGenerateReportIntent(text: string) {
+  const normalized = text.replace(/\s+/g, '');
+  return (
+    normalized === '生成报告' ||
+    normalized === '生成检查报告' ||
+    normalized.includes('生成凭证检查报告') ||
+    normalized.includes('出报告') ||
+    normalized.includes('给我报告')
   );
 }
 
