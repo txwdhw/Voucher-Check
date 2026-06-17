@@ -106,13 +106,34 @@ export function WorkspaceSidebar({
   const [clientAccountingStandard, setClientAccountingStandard] = useState('');
   const [clientEntityType, setClientEntityType] = useState('');
 
-  // 实体类型 → 智能联动推荐值
+  // 实体类型 → 约束可选范围
+  const constrainedTaxpayerTypes = useMemo(() => {
+    if (clientEntityType === 'high_tech') {
+      return taxpayerTypes.filter((t) => t.id === 'general_vat');
+    }
+    return taxpayerTypes;
+  }, [clientEntityType]);
+
+  const constrainedAccountingStandards = useMemo(() => {
+    if (clientEntityType === 'high_tech') {
+      return accountingStandards.filter((a) => a.id === 'enterprise_standard');
+    }
+    return accountingStandards;
+  }, [clientEntityType]);
+
+  // 实体类型 → 智能联动推荐值 + 约束修正
   useEffect(() => {
     const recommendation = getEntityDefaults(clientEntityType as EntityType | '');
     if (!recommendation) return;
-    setClientTaxpayerType(recommendation.taxpayerType);
-    setClientAccountingStandard(recommendation.accountingStandard);
-  }, [clientEntityType]);
+    setClientTaxpayerType((prev) => {
+      const allowed: string[] = constrainedTaxpayerTypes.map((t) => t.id);
+      return allowed.includes(prev) ? prev : recommendation.taxpayerType;
+    });
+    setClientAccountingStandard((prev) => {
+      const allowed: string[] = constrainedAccountingStandards.map((a) => a.id);
+      return allowed.includes(prev) ? prev : recommendation.accountingStandard;
+    });
+  }, [clientEntityType, constrainedTaxpayerTypes, constrainedAccountingStandards]);
 
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
@@ -553,7 +574,7 @@ export function WorkspaceSidebar({
               onChange={(event) => setClientTaxpayerType(event.target.value)}
             >
               <option value="" disabled>请选择</option>
-              {taxpayerTypes.map((item) => (
+              {constrainedTaxpayerTypes.map((item) => (
                 <option value={item.id} key={item.id}>
                   {item.label}
                 </option>
@@ -569,12 +590,15 @@ export function WorkspaceSidebar({
               onChange={(event) => setClientAccountingStandard(event.target.value)}
             >
               <option value="" disabled>请选择</option>
-              {accountingStandards.map((item) => (
+              {constrainedAccountingStandards.map((item) => (
                 <option value={item.id} key={item.id}>
                   {item.label}
                 </option>
               ))}
             </select>
+            {clientEntityType === 'high_tech' ? (
+              <span className="constraint-hint">高新技术企业须使用企业会计准则</span>
+            ) : null}
           </label>
           <label className="compact-field">
             <span>纳税实体类型</span>
