@@ -617,12 +617,12 @@ export function WorkspaceSidebar({
                     <span className="client-entity-tag">{formatEntityType(client.entityType)}</span>
                   </span>
                   <span className="client-meta">
-                    <em className={`status-dot status-${client.status}`} />
-                    {statusText[client.status]}
-                    <span className="meta-sep">·</span>
-                    {formatTaxpayerType(client.taxpayerType)}
-                    <span className="meta-sep">·</span>
-                    {client.period}
+                    <span className="client-meta-row">
+                      <em className={`status-dot status-${client.status}`} />
+                      {statusText[client.status]}
+                    </span>
+                    <span className="client-meta-row">{formatTaxpayerType(client.taxpayerType)}</span>
+                    <span className="client-meta-row">{client.period}</span>
                   </span>
                 </span>
                 {client.score ? <em>{client.score}</em> : null}
