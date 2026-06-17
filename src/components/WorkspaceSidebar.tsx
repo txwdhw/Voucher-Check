@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
 import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
 import { FieldMappingPanel } from './FieldMappingPanel';
@@ -72,6 +72,17 @@ export function WorkspaceSidebar({
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
   const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
+  const clientNameInputRef = useRef<HTMLInputElement>(null);
+
+  // isCreating 切换为 true 时，输入框还未挂载到 DOM，autoFocus 不可靠 ——
+  // 用 ref + requestAnimationFrame 在下一帧手动聚焦。
+  useEffect(() => {
+    if (isCreating && clientNameInputRef.current) {
+      requestAnimationFrame(() => {
+        clientNameInputRef.current?.focus();
+      });
+    }
+  }, [isCreating]);
   const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editIndustry, setEditIndustry] = useState(defaultIndustry);
@@ -455,8 +466,8 @@ export function WorkspaceSidebar({
       {isCreating ? (
         <form className="create-client-form" onSubmit={submitClient}>
           <input
+            ref={clientNameInputRef}
             value={clientName}
-            autoFocus
             placeholder="客户公司名称"
             onChange={(event) => setClientName(event.target.value)}
           />
