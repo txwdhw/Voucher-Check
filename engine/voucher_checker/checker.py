@@ -77,7 +77,7 @@ def run_combined_checks(
     l3_enabled: bool = combination.get("l3_enabled", True)
 
     thresholds = thresholds or load_thresholds()
-    alias = alias or load_account_aliases()
+    alias = alias or load_account_aliases(accounting_standard)
 
     findings: list[Finding] = []
 

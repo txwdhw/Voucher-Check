@@ -1,167 +1,194 @@
-# 科目别名库
+# 科目别名库 — 按会计准则分组
 #
-# 把企业实际使用的科目名映射到标准科目名
-# 匹配规则：包含关键字（in 操作）即可命中
-# 一个标准科目可对应多个别名
-# 模糊匹配优先级：精确 > 子串 > 关键词
+# 结构：
+#   common:      两种准则共享的科目别名
+#   enterprise:  企业会计准则特有科目
+#   small_biz:   小企业会计准则特有科目（科目名更简化，无新收入/新租赁准则科目）
+#
+# 引擎根据客户的 accountingStandard 加载：
+#   enterprise_standard → common + enterprise
+#   small_business_standard → common + small_biz
+#   business_entity_standard → common + enterprise（事业单位与企业准则接近）
+#
+# 匹配规则：包含关键字（in 操作）即可命中，精确 > 子串 > 关键词
 
-assets:
-  库存现金:
-    aliases:
-      - 现金
-  银行存款:
-    aliases:
-      - 银行
-      - 银行存折
-      - 活期存款
-      - 银行账户
-  应收账款:
-    aliases:
-      - 应收
-      - 应收款
-      - 应收销售款
-  预付账款:
-    aliases:
-      - 预付
-      - 预付款
-  其他应收款:
-    aliases:
-      - 其他应收
-      - 备用金
-  原材料:
-    aliases:
-      - 材料
-      - 原料
-  在途物资:
-    aliases:
-      - 在途材料
-  库存商品:
-    aliases:
-      - 商品
-      - 产成品
-  委托加工物资:
-    aliases:
-      - 委外加工物资
-  长期股权投资:
-    aliases:
-      - 长期投资
-      - 股权
-  固定资产:
-    aliases:
-      - 固资
-      - 设备
-      - 机器设备
-  累计折旧:
-    aliases:
-      - 折旧累计
-  无形资产:
-    aliases:
-      - 无形
-      - 软件资产
-  累计摊销:
-    aliases:
-      - 摊销累计
-  生产成本:
-    aliases:
-      - 基本生产成本
-      - 辅助生产成本
-  制造费用:
-    aliases:
-      - 制造费
-      - 间接费用
-  工程施工:
-    aliases:
-      - 工程施工—合同成本
-  工程结算:
-    aliases:
-      - 合同结算
-  合同履约成本:
-    aliases:
-      - 履约成本
+common:
+  assets:
+    库存现金:
+      aliases: [现金]
+    银行存款:
+      aliases: [银行, 银行存折, 活期存款, 银行账户]
+    应收账款:
+      aliases: [应收, 应收款, 应收销售款]
+    预付账款:
+      aliases: [预付, 预付款]
+    其他应收款:
+      aliases: [其他应收, 备用金]
+    原材料:
+      aliases: [材料, 原料]
+    在途物资:
+      aliases: [在途材料]
+    库存商品:
+      aliases: [商品, 产成品]
+    长期股权投资:
+      aliases: [长期投资, 股权]
+    固定资产:
+      aliases: [固资, 设备, 机器设备]
+    累计折旧:
+      aliases: [折旧累计]
+    无形资产:
+      aliases: [无形, 软件资产]
+    累计摊销:
+      aliases: [摊销累计]
+    生产成本:
+      aliases: [基本生产成本, 辅助生产成本]
+    制造费用:
+      aliases: [制造费, 间接费用]
 
-liabilities:
-  应付账款:
-    aliases:
-      - 应付
-      - 应付款
-      - 应付货款
-  预收账款:
-    aliases:
-      - 预收
-  合同负债:
-    aliases:
-      - 合同预收
-  应付职工薪酬:
-    aliases:
-      - 应付工资
-      - 应付薪酬
-  应交税费:
-    aliases:
-      - 应交税金
-      - 应付税金
-  应付职工薪酬_工资:
-    aliases:
-      - 工资
-      - 工资薪金
-  长期借款:
-    aliases:
-      - 长借
+  liabilities:
+    应付账款:
+      aliases: [应付, 应付款, 应付货款]
+    预收账款:
+      aliases: [预收]
+    应付职工薪酬:
+      aliases: [应付工资, 应付薪酬]
+    应交税费:
+      aliases: [应交税金, 应付税金]
+    应付职工薪酬_工资:
+      aliases: [工资, 工资薪金]
+    长期借款:
+      aliases: [长借]
 
-equity:
-  实收资本:
-    aliases:
-      - 实收
-      - 注册资本
-  资本公积:
-    aliases:
-      - 资本公积
-  盈余公积:
-    aliases:
-      - 盈余
-  本年利润:
-    aliases:
-      - 本年利润
-  利润分配:
-    aliases:
-      - 未分配利润
+  equity:
+    实收资本:
+      aliases: [实收, 注册资本]
+    资本公积:
+      aliases: [资本公积]
+    盈余公积:
+      aliases: [盈余]
+    本年利润:
+      aliases: [本年利润]
+    利润分配:
+      aliases: [未分配利润]
 
-revenue:
-  主营业务收入:
-    aliases:
-      - 主营业收入
-      - 营业收入
-      - 销售收入
-  其他业务收入:
-    aliases:
-      - 其他收入
-  营业收入:
-    aliases:
-      - 营业收入
+  revenue:
+    主营业务收入:
+      aliases: [主营业收入, 营业收入, 销售收入]
+    其他业务收入:
+      aliases: [其他收入]
+    营业收入:
+      aliases: [营业收入]
 
-cost:
-  主营业务成本:
-    aliases:
-      - 主营业成本
-      - 营业成本
-      - 销售成本
-  其他业务成本:
-    aliases:
-      - 其他成本
+  cost:
+    主营业务成本:
+      aliases: [主营业成本, 营业成本, 销售成本]
+    其他业务成本:
+      aliases: [其他成本]
 
-expense:
-  销售费用:
-    aliases:
-      - 销管费
-      - 销售费
-  管理费用:
-    aliases:
-      - 行政管理费
-      - 管理费
-  财务费用:
-    aliases:
-      - 财务费
-      - 利息支出
-  研发费用:
-    aliases:
-      - 研发支出
-      - 开发支出
+  expense:
+    销售费用:
+      aliases: [销管费, 销售费]
+    管理费用:
+      aliases: [行政管理费, 管理费]
+    财务费用:
+      aliases: [财务费, 利息支出]
+    研发费用:
+      aliases: [研发支出, 开发支出]
+    税金及附加:
+      aliases: [营业税金及附加, 营业税金]
+
+# ============================================================
+# 企业会计准则特有科目（新收入准则、新租赁准则、资产减值等）
+# ============================================================
+enterprise:
+  assets:
+    合同资产:
+      aliases: [合同应收]
+    合同履约成本:
+      aliases: [履约成本]
+    使用权资产:
+      aliases: [租赁资产, 使用权]
+    递延所得税资产:
+      aliases: [递延税资产, DTA]
+    其他债权投资:
+      aliases: []
+    其他权益工具投资:
+      aliases: []
+    债权投资:
+      aliases: []
+    长期应收款:
+      aliases: [长应收]
+    投资性房地产:
+      aliases: [投资房产]
+    生产性生物资产:
+      aliases: [生物资产]
+    油气资产:
+      aliases: [油气]
+    无形资产_商誉:
+      aliases: [商誉]
+    资产减值准备:
+      aliases: [减值准备]
+
+  liabilities:
+    合同负债:
+      aliases: [合同预收]
+    租赁负债:
+      aliases: [租赁, 租赁应付款]
+    递延所得税负债:
+      aliases: [递延税负债, DTL]
+    预计负债:
+      aliases: [预计]
+    应付股利:
+      aliases: [应付利润, 应付分红]
+    交易性金融负债:
+      aliases: []
+
+  equity:
+    其他综合收益:
+      aliases: [OCI, 综合收益]
+    库存股:
+      aliases: [回购股]
+
+  revenue:
+    合同取得成本:
+      aliases: [取得成本]
+
+  expense:
+    资产减值损失:
+      aliases: [减值损失, 资产减值]
+    信用减值损失:
+      aliases: [坏账损失, 信用减值]
+    所得税费用:
+      aliases: [企业所得税, 所得税]
+
+# ============================================================
+# 小企业会计准则特有科目（简化科目名，无新准则科目）
+# ============================================================
+small_biz:
+  assets:
+    短期投资:
+      aliases: [短投]
+    消耗性生物资产:
+      aliases: [生物资产_消耗]
+
+  liabilities:
+    应付利润:
+      aliases: [应付分红, 应付股利]
+
+  equity:
+    # 小企业无"其他综合收益"
+
+  revenue:
+    营业外收入:
+      aliases: [营业外]
+
+  cost:
+    # 小企业"主营业务成本"同 common，无需额外
+
+  expense:
+    营业外支出:
+      aliases: [营业外]
+    所得税:
+      aliases: [企业所得税, 所得税费用]
+    销售费用_小企业:
+      aliases: [营业费用]  # 小企业有时仍用旧称

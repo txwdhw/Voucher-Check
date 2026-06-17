@@ -34,10 +34,37 @@ def load_thresholds() -> dict[str, Any]:
     return _load_yaml(CONFIG_DIR / "thresholds.yaml")
 
 
-@lru_cache(maxsize=1)
-def load_account_aliases() -> dict[str, list[str]]:
-    """加载科目别名库"""
-    return _load_yaml(CONFIG_DIR / "account_aliases.yaml")
+@lru_cache(maxsize=4)
+def load_account_aliases(accounting_standard: str = "enterprise_standard") -> dict[str, list[str]]:
+    """加载科目别名库，按会计准侧合并。
+
+    enterprise_standard / business_entity_standard → common + enterprise
+    small_business_standard → common + small_biz
+    """
+    raw = _load_yaml(CONFIG_DIR / "account_aliases.yaml")
+    common = raw.get("common", {})
+
+    if accounting_standard == "small_business_standard":
+        extra = raw.get("small_biz", {})
+    else:
+        extra = raw.get("enterprise", {})
+
+    return _deep_merge_aliases(common, extra)
+
+
+def _deep_merge_aliases(
+    base: dict[str, Any], overlay: dict[str, Any]
+) -> dict[str, list[str]]:
+    """深度合并两层科目别名：category → standard_name → aliases"""
+    result: dict[str, list[str]] = {}
+    all_categories = set(base.keys()) | set(overlay.keys())
+    for category in all_categories:
+        result[category] = {}
+        base_cat = base.get(category, {}) or {}
+        overlay_cat = overlay.get(category, {}) or {}
+        for name in set(base_cat.keys()) | set(overlay_cat.keys()):
+            result[category][name] = (base_cat.get(name, []) or []) + (overlay_cat.get(name, []) or [])
+    return result
 
 
 @lru_cache(maxsize=1)
