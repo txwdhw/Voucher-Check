@@ -168,7 +168,7 @@ def import_balance_file(file_path: str) -> BalanceImportResult:
             import_errors=[{"message": f"文件不存在：{file_path}"}],
         )
 
-    raw = pd.read_excel(path, header=None, engine="openpyxl")
+    raw = _read_excel_with_engine_fallback(path)
     header_index = find_balance_header_row(raw)
     if header_index is None:
         return BalanceImportResult(
@@ -257,6 +257,25 @@ def _read_csv_with_encoding_fallback(path: Path) -> pd.DataFrame:
     raise ValueError(
         f"无法识别 CSV 编码（已尝试 {'/'.join(_CSV_ENCODING_FALLBACKS)}）：{path}"
     ) from last_error
+
+
+def _read_excel_with_engine_fallback(path: Path) -> pd.DataFrame:
+    """按文件后缀选择 Excel 引擎，与 read_table() 保持一致。
+
+    - .xlsx / .xlsm → openpyxl
+    - .xls → xlrd
+    - 其他后缀尝试 openpyxl（让 pandas 报明确的错误）
+    """
+    suffix = path.suffix.lower()
+    if suffix in {".xlsx", ".xlsm"}:
+        return pd.read_excel(path, header=None, engine="openpyxl")
+    if suffix == ".xls":
+        return pd.read_excel(path, header=None, engine="xlrd")
+    # 兜底：尝试 openpyxl，失败则给出明确报错
+    try:
+        return pd.read_excel(path, header=None, engine="openpyxl")
+    except Exception:
+        raise ValueError(f"不支持的文件类型：{suffix}，请使用 .xlsx / .xlsm / .xls 格式。") from None
 
 
 def find_balance_header_row(frame: pd.DataFrame) -> int | None:
