@@ -63,6 +63,20 @@ export interface ImportError {
   message: string;
 }
 
+export interface FieldMappingInfo {
+  recognized_columns: string[];
+  mapped_columns: Record<string, string>;
+  unmapped_columns: string[];
+  missing_required: string[];
+  available_standard_fields: Record<string, {
+    label: string;
+    aliases: string[];
+    required: boolean;
+    matched: boolean;
+    matched_column?: string;
+  }>;
+}
+
 export interface ImportPreviewResult {
   ok: boolean;
   voucher_file?: FileInfo | null;
@@ -70,6 +84,7 @@ export interface ImportPreviewResult {
   voucher_line_count: number;
   balance_account_count: number;
   mapped_columns: Record<string, string>;
+  field_mapping?: FieldMappingInfo | null;
   import_errors: ImportError[];
   warnings: string[];
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
 import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
+import { FieldMappingPanel } from './FieldMappingPanel';
 
 const statusText = {
   ready: '待检查',
@@ -78,6 +79,7 @@ export function WorkspaceSidebar({
   const [editAccountingStandard, setEditAccountingStandard] = useState<AccountingStandard>(defaultAccountingStandard);
   const [editRoot, setEditRoot] = useState('');
   const [isEditing, setIsEditing] = useState(false);
+  const [fieldMappingOpen, setFieldMappingOpen] = useState(false);
 
   const filteredClients = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -627,11 +629,22 @@ export function WorkspaceSidebar({
             <IconFolder />
             <span>选择月份</span>
           </button>
+          <button onClick={() => {
+            setContextMenu(null);
+            setFieldMappingOpen(true);
+          }}>
+            <IconMapping />
+            <span>字段映射</span>
+          </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
             <span>移除卡片</span>
           </button>
         </div>
+      ) : null}
+
+      {fieldMappingOpen ? (
+        <FieldMappingPanel onClose={() => setFieldMappingOpen(false)} />
       ) : null}
 
       {editingClient ? (
@@ -861,6 +874,16 @@ function IconSliders() {
       <path d="M5 7h14M5 17h14M8.5 5v4M15.5 15v4" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
       <circle cx="8.5" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
       <circle cx="15.5" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    </MenuIcon>
+  );
+}
+
+function IconMapping() {
+  return (
+    <MenuIcon>
+      <path d="M4 7h7M4 17h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M17 7l-3.5 3.3L17 13.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M20 7v6.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </MenuIcon>
   );
 }

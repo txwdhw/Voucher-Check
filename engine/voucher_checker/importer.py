@@ -62,6 +62,19 @@ FIELD_ALIASES: dict[str, list[str]] = {
     "preparer": ["制单人", "录入人", "preparer"],
 }
 
+# 标准字段的中文标签，供前端展示
+FIELD_LABELS: dict[str, str] = {
+    "voucher_no": "凭证号",
+    "voucher_date": "凭证日期",
+    "summary": "摘要",
+    "account_code": "科目编码",
+    "account_name": "科目名称",
+    "debit_amount": "借方金额",
+    "credit_amount": "贷方金额",
+    "auxiliary": "辅助核算",
+    "preparer": "制单人",
+}
+
 REQUIRED_FIELDS = ["voucher_no", "voucher_date", "account_name", "debit_amount", "credit_amount"]
 
 
@@ -303,6 +316,44 @@ def should_skip_balance_row(account_code: str, account_name: str) -> bool:
     if account_name.startswith("["):
         return True
     return False
+
+
+def build_field_mapping_result(columns: list[Any]) -> dict[str, Any]:
+    """构建前端字段映射界面所需的完整信息。
+
+    返回：
+        recognized_columns: Excel 中识别到的所有列名
+        mapped_columns: 标准字段 → 实际列名的映射
+        unmapped_columns: 未匹配到任何标准字段的 Excel 列名
+        missing_required: 缺失的必填标准字段
+        available_standard_fields: 所有标准字段及其别名（供下拉选择）
+    """
+    recognized = [str(col) for col in columns]
+    mapped = map_columns(columns)
+
+    # 已匹配的列值集合
+    matched_values = set(mapped.values())
+    unmapped = [col for col in recognized if col not in matched_values]
+
+    missing_required = [field for field in REQUIRED_FIELDS if field not in mapped]
+
+    available = {}
+    for field, aliases in FIELD_ALIASES.items():
+        available[field] = {
+            "label": FIELD_LABELS.get(field, field),
+            "aliases": aliases,
+            "required": field in REQUIRED_FIELDS,
+            "matched": field in mapped,
+            "matched_column": mapped.get(field),
+        }
+
+    return {
+        "recognized_columns": recognized,
+        "mapped_columns": {k: v for k, v in mapped.items()},
+        "unmapped_columns": unmapped,
+        "missing_required": missing_required,
+        "available_standard_fields": available,
+    }
 
 
 def map_columns(columns: list[Any]) -> dict[str, str]:

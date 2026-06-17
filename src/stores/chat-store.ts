@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CheckReport, EngineProgress, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
+import type { CheckReport, EngineProgress, FieldMappingInfo, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
 
 export type MessageRole = 'assistant' | 'user' | 'system';
 export type ClientStatus = 'ready' | 'review' | 'clean';
@@ -18,6 +18,7 @@ export interface ClientWorkspace {
   status: ClientStatus;
   score?: number;
   updatedAt: string;
+  fieldMapping?: FieldMappingInfo | null;
 }
 
 export interface ChatMessage {
@@ -96,6 +97,7 @@ interface ChatState {
   setReport: (report: CheckReport) => void;
   updateFindingStatus: (findingId: string, status: FindingStatus, note?: string) => void;
   setRunning: (isRunning: boolean) => void;
+  saveClientFieldMapping: (clientId: string, mapping: FieldMappingInfo) => void;
 }
 
 type PersistedChatState = Pick<
@@ -625,7 +627,16 @@ export const useChatStore = create<ChatState>()(
           };
         }),
 
-      setRunning: (isRunning) => set({ isRunning })
+      setRunning: (isRunning) => set({ isRunning }),
+
+      saveClientFieldMapping: (clientId, mapping) =>
+        set((state) => ({
+          clients: state.clients.map((client) =>
+            client.id === clientId
+              ? { ...client, fieldMapping: mapping, updatedAt: new Date().toISOString() }
+              : client
+          )
+        })),
     }),
     {
       name: 'voucher-ai-workspaces',

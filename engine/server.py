@@ -11,7 +11,7 @@ from typing import Any, Callable
 from voucher_checker.batch import BatchRunner
 from voucher_checker.checker import run_combined_checks
 from voucher_checker.exemption import ExemptionStore
-from voucher_checker.importer import ImportResult, import_balance_file, import_voucher_file
+from voucher_checker.importer import ImportResult, build_field_mapping_result, import_balance_file, import_voucher_file
 from voucher_checker.json_utils import safe_dumps
 from voucher_checker.report import build_check_report, build_demo_report, generate_markdown_report
 from voucher_checker.rule_registry import RuleRegistry, get_default_registry
@@ -308,6 +308,24 @@ def preview_import(params: dict[str, Any]) -> dict[str, Any]:
         result["ok"] = False
         result["import_errors"].append({"message": "请至少选择一个凭证 Excel/CSV 文件。"})
         return result
+
+    # 先读取 Excel 列名，构建字段映射信息（即使导入失败也能展示映射界面）
+    try:
+        import pandas as pd
+        from pathlib import Path as FilePath
+
+        path = FilePath(voucher_file["path"])
+        if path.suffix.lower() in {".xlsx", ".xlsm"}:
+            raw_frame = pd.read_excel(path, engine="openpyxl")
+        elif path.suffix.lower() == ".xls":
+            raw_frame = pd.read_excel(path, engine="xlrd")
+        else:
+            raw_frame = pd.read_csv(path, encoding="utf-8-sig")
+        raw_frame = raw_frame.dropna(how="all")
+        field_mapping = build_field_mapping_result(list(raw_frame.columns))
+        result["field_mapping"] = field_mapping
+    except Exception:
+        result["field_mapping"] = None
 
     try:
         voucher_result = import_voucher_file(voucher_file["path"])
