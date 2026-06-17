@@ -187,6 +187,7 @@ def run_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
             params.get("industry") or "manufacturing",
             params.get("taxpayerType") or "general_vat",
             params.get("accountingStandard") or "enterprise_standard",
+            params.get("entityType") or "corporate",
         )
     )
 
@@ -235,6 +236,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
     industry = params.get("industry") or "manufacturing"
     taxpayer_type = params.get("taxpayerType") or "general_vat"
     accounting_standard = params.get("accountingStandard") or "enterprise_standard"
+    entity_type = params.get("entityType") or "corporate"
 
     progress(task_id, "配置", "加载豁免库与组合配置", 40)
     exemption_db = params.get("exemptionDbPath")
@@ -247,6 +249,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         industry=industry,
         taxpayer_type=taxpayer_type,
         accounting_standard=accounting_standard,
+        entity_type=entity_type,
         balance_accounts=balance_accounts,
         exemption_store=exemption_store,
         enabled_layers=enabled_layers,

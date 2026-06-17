@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CheckReport, EngineProgress, FieldMappingInfo, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
+import type { CheckReport, EngineProgress, EntityType, FieldMappingInfo, FileInfo, FindingStatus, WorkspaceFolder } from '../types/api';
 
 export type MessageRole = 'assistant' | 'user' | 'system';
 export type ClientStatus = 'ready' | 'review' | 'clean';
@@ -14,6 +14,7 @@ export interface ClientWorkspace {
   industry: string;
   taxpayerType: TaxpayerType;
   accountingStandard: AccountingStandard;
+  entityType: EntityType;
   period: string;
   status: ClientStatus;
   score?: number;
@@ -48,6 +49,7 @@ interface CreateClientInput {
   industry: string;
   taxpayerType: TaxpayerType;
   accountingStandard: AccountingStandard;
+  entityType: EntityType;
   period: string;
   folder?: WorkspaceFolder | null;
 }
@@ -58,6 +60,7 @@ interface UpdateClientInput {
   industry: string;
   taxpayerType: TaxpayerType;
   accountingStandard: AccountingStandard;
+  entityType: EntityType;
   period: string;
   folder?: WorkspaceFolder | null;
   resetContext?: boolean;
@@ -276,6 +279,7 @@ export const useChatStore = create<ChatState>()(
             industry: input.industry,
             taxpayerType: input.taxpayerType,
             accountingStandard: input.accountingStandard,
+            entityType: input.entityType,
             period: input.period,
             status: 'ready',
             updatedAt: new Date().toISOString()
@@ -371,6 +375,7 @@ export const useChatStore = create<ChatState>()(
                     industry: input.industry,
                     taxpayerType: input.taxpayerType,
                     accountingStandard: input.accountingStandard,
+                    entityType: input.entityType,
                     period: input.period,
                     status: input.resetContext ? 'ready' : client.status,
                     score: input.resetContext ? undefined : client.score,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
 import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
+import type { EntityType } from '../types/api';
 import { FieldMappingPanel } from './FieldMappingPanel';
 
 const statusText = {
@@ -28,6 +29,15 @@ const accountingStandards: Array<{ id: AccountingStandard; label: string }> = [
   { id: 'enterprise_standard', label: '企业会计准则' },
   { id: 'small_business_standard', label: '小企业会计准则' },
   { id: 'business_entity_standard', label: '事业单位会计制度' }
+];
+
+const defaultEntityType: EntityType = 'corporate';
+const entityTypes: Array<{ id: EntityType; label: string; description: string }> = [
+  { id: 'corporate', label: '法人有限公司', description: '企业所得税 25%，查账征收' },
+  { id: 'small_low_profit', label: '小型微利企业', description: '企业所得税优惠 5%/10%' },
+  { id: 'individual_business', label: '个体工商户', description: '个人所得税-经营所得 5%-35%' },
+  { id: 'sole_proprietorship', label: '个人独资企业', description: '个人所得税-经营所得' },
+  { id: 'partnership', label: '合伙企业', description: '先分后税，合伙人分别纳税' }
 ];
 
 interface WorkspaceSidebarProps {
@@ -68,6 +78,7 @@ export function WorkspaceSidebar({
   const [clientIndustry, setClientIndustry] = useState('');
   const [clientTaxpayerType, setClientTaxpayerType] = useState('');
   const [clientAccountingStandard, setClientAccountingStandard] = useState('');
+  const [clientEntityType, setClientEntityType] = useState('');
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
   const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
@@ -87,6 +98,7 @@ export function WorkspaceSidebar({
   const [editIndustry, setEditIndustry] = useState(defaultIndustry);
   const [editTaxpayerType, setEditTaxpayerType] = useState<TaxpayerType>(defaultTaxpayerType);
   const [editAccountingStandard, setEditAccountingStandard] = useState<AccountingStandard>(defaultAccountingStandard);
+  const [editEntityType, setEditEntityType] = useState<EntityType>(defaultEntityType);
   const [editRoot, setEditRoot] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [fieldMappingOpen, setFieldMappingOpen] = useState(false);
@@ -169,7 +181,7 @@ export function WorkspaceSidebar({
   async function submitClient(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = clientName.trim();
-    if (!name || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard) {
+    if (!name || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard || !clientEntityType) {
       return;
     }
 
@@ -188,12 +200,14 @@ export function WorkspaceSidebar({
         industry: clientIndustry,
         taxpayerType: clientTaxpayerType as TaxpayerType,
         accountingStandard: clientAccountingStandard as AccountingStandard,
+        entityType: clientEntityType as EntityType,
         folder
       });
       setClientName('');
       setClientIndustry('');
       setClientTaxpayerType('');
       setClientAccountingStandard('');
+      setClientEntityType('');
       setSelectedRoot('');
       setIsCreating(false);
     } finally {
@@ -212,6 +226,7 @@ export function WorkspaceSidebar({
     setEditIndustry(client.industry);
     setEditTaxpayerType(client.taxpayerType);
     setEditAccountingStandard(client.accountingStandard);
+    setEditEntityType(client.entityType);
     setEditRoot(folder?.rootPath ?? workspaceRoot);
     setContextMenu(null);
   }
@@ -248,6 +263,7 @@ export function WorkspaceSidebar({
         industry: editIndustry,
         taxpayerType: editTaxpayerType,
         accountingStandard: editAccountingStandard,
+        entityType: editEntityType,
         folder,
         resetContext: shouldResetContext
       });
@@ -516,6 +532,19 @@ export function WorkspaceSidebar({
               ))}
             </select>
           </label>
+          <label className="compact-field">
+            <span>纳税实体类型</span>
+            <select
+              className={!clientEntityType ? 'placeholder-visible' : ''}
+              value={clientEntityType}
+              onChange={(event) => setClientEntityType(event.target.value)}
+            >
+              <option value="" disabled>请选择实体类型</option>
+              {entityTypes.map((item) => (
+                <option value={item.id} key={item.id}>{item.label} — {item.description}</option>
+              ))}
+            </select>
+          </label>
           <div className="workspace-root-picker">
             <span>客户工作空间</span>
             <strong title={selectedRoot || workspaceRoot}>{selectedRoot || workspaceRoot}</strong>
@@ -524,7 +553,7 @@ export function WorkspaceSidebar({
             </button>
           </div>
           <div>
-            <button type="submit" disabled={isSubmitting || !clientName.trim() || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard}>
+            <button type="submit" disabled={isSubmitting || !clientName.trim() || !clientIndustry || !clientTaxpayerType || !clientAccountingStandard || !clientEntityType}>
               {isSubmitting ? '创建中' : '创建'}
             </button>
             <button type="button" disabled={isSubmitting} onClick={() => setIsCreating(false)}>
@@ -714,6 +743,15 @@ export function WorkspaceSidebar({
                   <option value={item.id} key={item.id}>
                     {item.label}
                   </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              <span>纳税实体类型</span>
+              <select value={editEntityType} onChange={(event) => setEditEntityType(event.target.value as EntityType)}>
+                {entityTypes.map((item) => (
+                  <option value={item.id} key={item.id}>{item.label} — {item.description}</option>
                 ))}
               </select>
             </label>

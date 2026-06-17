@@ -1,5 +1,13 @@
 export type FileType = 'voucher' | 'balance' | 'unknown';
 
+/** 纳税实体类型 —— 决定所得税处理逻辑 */
+export type EntityType =
+  | 'corporate'            // 法人有限公司（查账征收，企业所得税25%）
+  | 'small_low_profit'     // 小型微利企业（企业所得税优惠税率5%/10%）
+  | 'individual_business'  // 个体工商户（个人所得税-经营所得5%-35%）
+  | 'sole_proprietorship'  // 个人独资企业（个人所得税-经营所得）
+  | 'partnership';         // 合伙企业（先分后税）
+
 export interface FileInfo {
   path: string;
   name: string;
@@ -20,6 +28,7 @@ export interface RunCheckParams {
   industry: string;
   taxpayerType?: 'general_vat' | 'small_scale_vat' | 'non_vat';
   accountingStandard?: 'enterprise_standard' | 'small_business_standard' | 'business_entity_standard';
+  entityType?: EntityType;
   options: {
     enableLlmSummary: boolean;
     layers: Array<'L1' | 'L2' | 'L3'>;

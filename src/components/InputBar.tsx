@@ -228,6 +228,7 @@ export function InputBar() {
         industry,
         taxpayerType: activeClient.taxpayerType,
         accountingStandard: activeClient.accountingStandard,
+        entityType: activeClient.entityType,
         options: {
           enableLlmSummary: false,
           layers: ['L1', 'L2', 'L3']

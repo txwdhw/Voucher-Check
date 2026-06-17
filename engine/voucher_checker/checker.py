@@ -56,6 +56,7 @@ def run_combined_checks(
     industry: str,
     taxpayer_type: str,
     accounting_standard: str = "enterprise_standard",
+    entity_type: str = "corporate",
     balance_accounts: list[BalanceAccount] | None = None,
     history_lines: list[VoucherLine] | None = None,
     exemption_store: ExemptionStore | None = None,
@@ -130,6 +131,7 @@ def run_combined_checks(
             "industry": industry,
             "taxpayer_type": taxpayer_type,
             "accounting_standard": accounting_standard,
+            "entity_type": entity_type,
         }
         active, exempted = apply_exemptions(findings, exemption_store, context)
     else:
@@ -152,6 +154,7 @@ def run_combined_checks(
             "industry": industry,
             "taxpayer_type": taxpayer_type,
             "accounting_standard": accounting_standard,
+            "entity_type": entity_type,
         },
         enabled_rule_count=len(enabled_rule_ids),
         total_rule_count=len(enabled_rule_ids) + 10,

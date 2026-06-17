@@ -34,8 +34,10 @@ def run_l2_checks(
     industry: str,
     taxpayer_type: str,
     accounting_standard: str,
+    entity_type: str = "corporate",
 ) -> list[Finding]:
     findings: list[Finding] = []
+    # --- 增值税层面 ---
     findings.extend(check_small_scale_vat_detail_accounts(lines, taxpayer_type))
     findings.extend(check_small_scale_output_tax_account(lines, taxpayer_type))
     findings.extend(check_small_scale_price_tax_combined(lines, taxpayer_type))
@@ -45,11 +47,19 @@ def run_l2_checks(
     findings.extend(check_small_scale_tax_exempt(lines, taxpayer_type))
     findings.extend(check_general_vat_revenue_without_output_tax(lines, taxpayer_type))
     findings.extend(check_non_vat_subject_uses_vat_accounts(lines, taxpayer_type))
+    # --- 行业层面 ---
     findings.extend(check_manufacturing_cost_chain(lines, industry))
     findings.extend(check_retail_cost_chain(lines, industry))
     findings.extend(check_non_construction_project_accounts(lines, industry))
+    # --- 会计准则层面 ---
     findings.extend(check_business_entity_accounting_standard(lines, accounting_standard))
     findings.extend(check_small_business_accounting_standard(lines, accounting_standard))
+    # --- 纳税实体类型（所得税层面）---
+    findings.extend(check_owner_salary_deductibility(lines, entity_type))
+    findings.extend(check_income_tax_accounting(lines, entity_type))
+    findings.extend(check_shareholder_loan_year_end(lines, entity_type))
+    findings.extend(check_partnership_income_tax(lines, entity_type))
+    findings.extend(check_small_low_profit_conditions(lines, entity_type, taxpayer_type))
     return findings
 
 
@@ -912,3 +922,316 @@ def source_refs(lines: list[VoucherLine]) -> list[dict]:
 
 def row_list(lines: list[VoucherLine]) -> str:
     return ", ".join(str(line.row_no) for line in lines)
+
+
+# ============================================================
+# 纳税实体类型规则 —— 所得税层面检查
+# ============================================================
+
+# 关键词库
+OWNER_WITHDRAWAL_KEYWORDS = ("业主提款", "业主往来", "个人提款", "经营者提款")
+DIVIDEND_KEYWORDS = ("利润分配", "应付股利", "应付利润", "未分配利润", "分红")
+SHAREHOLDER_LOAN_KEYWORDS = ("其他应收款-股东", "其他应收款-个人", "股东借款", "股东往来")
+CORP_INCOME_TAX_KEYWORDS = ("所得税费用", "应交企业所得税", "企业所得税")
+IIT_BUSINESS_KEYWORDS = ("个人所得税", "经营所得", "应交个人所得税", "个税")
+PARTNER_KEYWORDS = ("合伙人提款", "合伙人往来", "合伙人资本", "应付合伙人利润")
+
+SMALL_LOW_PROFIT_REVENUE_THRESHOLD = 30_000_000.0  # 3000万（保守预检值）
+SMALL_LOW_PROFIT_INCOME_THRESHOLD = 3_000_000.0    # 300万应税所得
+
+
+def check_owner_salary_deductibility(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """个体工商户 / 个人独资企业：业主本人工资不得税前扣除。
+
+    适用实体：individual_business, sole_proprietorship
+    检查逻辑：在"应付职工薪酬"或"管理费用-工资"科目下，如果摘要或辅助核算
+              包含"业主""本人""经营者"等关键词，则记为疑点。
+    """
+    if entity_type not in ("individual_business", "sole_proprietorship"):
+        return []
+
+    salary_keywords = ("应付职工薪酬", "管理费用-工资", "应付工资", "工资")
+    owner_keywords = ("业主", "本人", "经营者", "投资人", "负责人")
+    findings: list[Finding] = []
+
+    for line in lines:
+        if not contains_any(line.account_name, salary_keywords):
+            continue
+        combined = f"{line.summary} {line.auxiliary}"
+        if contains_any(combined, owner_keywords):
+            findings.append(
+                Finding(
+                    rule_id="L2-ENTITY-001",
+                    rule_name="业主/投资人工资不得税前扣除",
+                    severity="HIGH",
+                    voucher_no=line.voucher_no,
+                    voucher_date=line.voucher_date,
+                    account_name=line.account_name,
+                    amount=max(line.debit_amount, line.credit_amount),
+                    evidence=[
+                        f"实体类型：{entity_type}，适用个人所得税（经营所得），业主/投资人自身工资不得在税前扣除。",
+                        f"分录行 {line.row_no}：{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}，摘要/辅助核算包含业主标识。",
+                    ],
+                    calculation="",
+                    recommendation="业主/投资人本人的工资薪金不得作为成本费用在税前扣除，应从应纳税所得额中调增。",
+                    requires_human_review=True,
+                    source_refs=source_refs([line]),
+                )
+            )
+    return findings
+
+
+def check_income_tax_accounting(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """纳税实体所得税计提方式检查。
+
+    - 个体工商户/个人独资企业/合伙企业：不应使用"所得税费用"（企业所得税科目），
+      应使用"个人所得税"或"应交个人所得税"。
+    - 法人有限公司：不应出现个人经营所得个税计提。
+    """
+    findings: list[Finding] = []
+
+    # 缴纳个税经营所得的实体，不应使用企业所得税科目
+    if entity_type in ("individual_business", "sole_proprietorship", "partnership"):
+        for line in lines:
+            if contains_any(line.account_name, CORP_INCOME_TAX_KEYWORDS):
+                findings.append(
+                    Finding(
+                        rule_id="L2-ENTITY-002",
+                        rule_name=f"{entity_type} 不应计提企业所得税",
+                        severity="HIGH",
+                        voucher_no=line.voucher_no,
+                        voucher_date=line.voucher_date,
+                        account_name=line.account_name,
+                        amount=max(line.debit_amount, line.credit_amount),
+                        evidence=[
+                            f"实体类型：{entity_type}，按税法规定不缴纳企业所得税。",
+                            f"分录行 {line.row_no}：{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}。",
+                        ],
+                        calculation="",
+                        recommendation=f"该实体应缴纳{'个人所得税（经营所得）' if entity_type != 'partnership' else '先分后税（合伙人分别缴纳所得税）'}，请删除企业所得税计提分录。",
+                        requires_human_review=True,
+                        source_refs=source_refs([line]),
+                    )
+                )
+        return findings
+
+    # 法人有限公司：不应出现经营所得个税
+    if entity_type in ("corporate", "small_low_profit"):
+        for line in lines:
+            if contains_any(line.account_name, IIT_BUSINESS_KEYWORDS):
+                findings.append(
+                    Finding(
+                        rule_id="L2-ENTITY-003",
+                        rule_name="法人企业不应计提个人经营所得税",
+                        severity="MEDIUM",
+                        voucher_no=line.voucher_no,
+                        voucher_date=line.voucher_date,
+                        account_name=line.account_name,
+                        amount=max(line.debit_amount, line.credit_amount),
+                        evidence=[
+                            f"实体类型：{entity_type}，应缴纳企业所得税而非个人所得税（经营所得）。",
+                            f"分录行 {line.row_no}：{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}。",
+                        ],
+                        calculation="",
+                        recommendation='法人有限公司应使用「所得税费用」科目计提企业所得税（税率25%或小型微利优惠税率），而非个税经营所得科目。',
+                        requires_human_review=True,
+                        source_refs=source_refs([line]),
+                    )
+                )
+
+    return findings
+
+
+def check_shareholder_loan_year_end(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """法人有限公司：股东借款年末未归还视同分红检查。
+
+    适用实体：corporate, small_low_profit
+    检查逻辑：在"其他应收款-股东"或类似科目下，年末余额较大时提示风险。
+    """
+    if entity_type not in ("corporate", "small_low_profit"):
+        return []
+
+    # 查找股东借款科目的全年发生额
+    shareholder_lines = [
+        line for line in lines
+        if contains_any(line.account_name, SHAREHOLDER_LOAN_KEYWORDS)
+    ]
+    if not shareholder_lines:
+        return []
+
+    # 按科目汇总
+    by_account: dict[str, list[VoucherLine]] = defaultdict(list)
+    for line in shareholder_lines:
+        account = line.account_name.strip()
+        by_account[account].append(line)
+
+    findings: list[Finding] = []
+    for account, entries in by_account.items():
+        total_debit = sum(line.debit_amount for line in entries)
+        total_credit = sum(line.credit_amount for line in entries)
+        net = total_debit - total_credit
+        if net > 10_000:  # 超过1万元才提示
+            findings.append(
+                Finding(
+                    rule_id="L2-ENTITY-004",
+                    rule_name="股东借款年末余额检查",
+                    severity="HIGH",
+                    account_name=account,
+                    amount=net,
+                    evidence=[
+                        f"实体类型：{entity_type}（法人企业）。",
+                        f"科目 {account} 全年借方合计 {total_debit:,.2f}，贷方合计 {total_credit:,.2f}，净借方余额 {net:,.2f}。",
+                        "根据财税〔2003〕158号文，股东从公司借款年度终了未归还且未用于生产经营的，视同分红。",
+                    ],
+                    calculation=f"净余额 = 借方 {total_debit:,.2f} - 贷方 {total_credit:,.2f} = {net:,.2f}",
+                    recommendation="请在年末前督促股东归还借款，或准备借款用于生产经营的证明材料；否则将视为分红代扣代缴20%个人所得税。",
+                    requires_human_review=True,
+                    source_refs=source_refs(entries[:10]),
+                )
+            )
+    return findings
+
+
+def check_partnership_income_tax(lines: list[VoucherLine], entity_type: str) -> list[Finding]:
+    """合伙企业先分后税检查。
+
+    适用实体：partnership
+    1. 合伙企业账簿中不应出现"所得税费用"（企业层面不缴所得税）。
+    2. 合伙人提款应通过"合伙人往来/合伙人提款"核算，而非"应付股利"。
+    3. 本年利润应按协议比例计算各合伙人应纳税所得额（提示性）。
+    """
+    if entity_type != "partnership":
+        return []
+
+    findings: list[Finding] = []
+
+    # 检查：凡是涉及"利润分配"或"应付股利"的科目，合伙企业应使用"合伙人往来"
+    for line in lines:
+        if contains_any(line.account_name, DIVIDEND_KEYWORDS):
+            findings.append(
+                Finding(
+                    rule_id="L2-ENTITY-005",
+                    rule_name="合伙企业利润分配科目检查",
+                    severity="MEDIUM",
+                    voucher_no=line.voucher_no,
+                    voucher_date=line.voucher_date,
+                    account_name=line.account_name,
+                    amount=max(line.debit_amount, line.credit_amount),
+                    evidence=[
+                        f'实体类型：partnership（合伙企业），适用「先分后税」原则。',
+                        f'分录行 {line.row_no}：{line.account_name} {max(line.debit_amount, line.credit_amount):,.2f}。',
+                        '合伙企业利润分配应通过「合伙人往来」科目，不应使用「应付股利」等法人企业科目。',
+                    ],
+                    calculation='',
+                    recommendation='将「利润分配」相关科目替换为「合伙人往来/应付合伙人利润」，并按合伙协议约定比例计算各合伙人应纳税所得额。',
+                    requires_human_review=True,
+                    source_refs=source_refs([line]),
+                )
+            )
+
+    # 检查是否出现合伙人提款相关科目的异常
+    partner_draw_lines = [line for line in lines if contains_any(line.account_name, PARTNER_KEYWORDS)]
+    if not partner_draw_lines:
+        findings.append(
+            Finding(
+                rule_id="L2-ENTITY-006",
+                rule_name="合伙企业未设置合伙人往来科目",
+                severity="INFO",
+                evidence=[
+                    '实体类型：partnership（合伙企业）。',
+                    '未在凭证中发现「合伙人往来」「合伙人提款」等科目。',
+                    '合伙企业应当通过合伙人资本账户核算各合伙人的出资、提款和利润分配。',
+                ],
+                calculation='',
+                recommendation='建议设置「合伙人资本-{合伙人姓名}」「合伙人提款」等科目，以便准确核算各合伙人权益和应纳税所得额。',
+                requires_human_review=False,
+                source_refs=[],
+            )
+        )
+
+    return findings
+
+
+def check_small_low_profit_conditions(
+    lines: list[VoucherLine], entity_type: str, taxpayer_type: str
+) -> list[Finding]:
+    """小型微利企业条件预检。
+
+    适用实体：small_low_profit
+    1. 优惠税率适用检查：确认纳税人是否使用了正确的优惠税率。
+    2. 资产总额/收入规模粗检（基于凭证数据做保守估计）。
+    """
+    if entity_type != "small_low_profit":
+        return []
+
+    findings: list[Finding] = []
+
+    # 统计收入类科目的贷方合计，粗估收入规模
+    revenue_lines = [line for line in lines if contains_any(line.account_name, REVENUE_KEYWORDS)]
+    total_revenue = sum(line.credit_amount for line in revenue_lines)
+
+    # 统计资产类科目
+    asset_keywords = ("固定资产", "在建工程", "无形资产", "存货", "库存商品", "原材料")
+    asset_lines = [line for line in lines if contains_any(line.account_name, asset_keywords)]
+    total_asset_impact = sum(
+        abs(line.debit_amount - line.credit_amount) for line in asset_lines
+    )
+
+    if total_revenue > SMALL_LOW_PROFIT_REVENUE_THRESHOLD:
+        findings.append(
+            Finding(
+                rule_id="L2-ENTITY-007",
+                rule_name="小型微利企业年收入预检",
+                severity="MEDIUM",
+                amount=total_revenue,
+                evidence=[
+                    f"实体类型：small_low_profit（小型微利企业）。",
+                    f"凭证中收入类科目贷方合计 {total_revenue:,.2f}，超过3000万元预检线。",
+                    "小型微利企业条件之一：年应纳税所得额不超过300万元。收入规模过大可能不符合条件。",
+                ],
+                calculation=f"收入估算 = ∑收入贷方 = {total_revenue:,.2f}",
+                recommendation="请核实该企业年度收入、资产总额和从业人数是否符合小型微利企业认定标准（财税〔2019〕13号及相关延续政策），如不符合应及时调整所得税计提税率。",
+                requires_human_review=True,
+                source_refs=source_refs(revenue_lines[:10]),
+            )
+        )
+
+    # 所得税费用税率粗检
+    income_tax_lines = [
+        line for line in lines
+        if contains_any(line.account_name, CORP_INCOME_TAX_KEYWORDS)
+    ]
+    if income_tax_lines:
+        # 找借方发生额
+        tax_debit = sum(line.debit_amount for line in income_tax_lines)
+        # 找利润总额相关的科目
+        profit_keywords = ("本年利润", "利润总额", "净利润")
+        profit_lines = [line for line in lines if contains_any(line.account_name, profit_keywords)]
+        if profit_lines:
+            profit_credit = sum(line.credit_amount for line in profit_lines)
+            profit_debit = sum(line.debit_amount for line in profit_lines)
+            estimated_profit = profit_credit - profit_debit
+            if estimated_profit > 0 and tax_debit > 0:
+                # 小型微利企业实际税率约为5%（≤100万档）或10%（100-300万档）
+                # 如果按25%计提则明显偏高
+                effective_rate = tax_debit / estimated_profit if estimated_profit > 0 else 1.0
+                if effective_rate > 0.15:
+                    findings.append(
+                        Finding(
+                            rule_id="L2-ENTITY-008",
+                            rule_name="小型微利企业所得税优惠税率检查",
+                            severity="HIGH",
+                            amount=tax_debit,
+                            evidence=[
+                                f"实体类型：small_low_profit（小型微利企业）。",
+                                f"估算利润总额 {estimated_profit:,.2f}，所得税费用借方 {tax_debit:,.2f}。",
+                                f"实际税率约为 {effective_rate:.1%}，超过小型微利企业优惠税率（≤100万部分5%，100-300万部分10%）。",
+                            ],
+                            calculation=f"实际税率 ≈ 所得税费用 {tax_debit:,.2f} / 利润 {estimated_profit:,.2f} = {effective_rate:.1%}",
+                            recommendation="小型微利企业年应纳税所得额≤100万元的部分减按25%计入应纳税所得额并按20%税率计算（实际税负5%）；超过100万至300万部分减按50%计入并按20%税率计算（实际税负10%）。请按优惠税率重新计提。",
+                            requires_human_review=True,
+                            source_refs=source_refs(income_tax_lines[:5]),
+                        )
+                    )
+
+    return findings
