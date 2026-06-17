@@ -619,6 +619,7 @@ export const useChatStore = create<ChatState>()(
 
           const data = getActiveWorkspaceData(state);
           const messages = updateMessages(data.messages);
+          const nextReport = updateReport(data.activeReport);
           return {
             activeReport: updateReport(state.activeReport),
             messages,
@@ -626,11 +627,18 @@ export const useChatStore = create<ChatState>()(
               ...state.workspaceData,
               [state.activeClientId]: {
                 ...data,
-                activeReport: updateReport(data.activeReport),
+                activeReport: nextReport,
                 messages
               }
             },
-            clients: touchActiveClient(state.clients, state.activeClientId)
+            clients: state.clients.map((client) => {
+              if (client.id !== state.activeClientId) return client;
+              return {
+                ...client,
+                status: deriveStatusFromReport(nextReport),
+                updatedAt,
+              };
+            }),
           };
         }),
 
@@ -833,6 +841,15 @@ function touchActiveClient(clients: ClientWorkspace[], activeClientId: string | 
   return clients.map((client) =>
     client.id === activeClientId ? { ...client, updatedAt: new Date().toISOString() } : client
   );
+}
+
+/** 根据报告中的 findings 重新计算客户卡片状态 */
+function deriveStatusFromReport(report: CheckReport | null): ClientStatus {
+  if (!report || !report.findings.length) return 'ready';
+  const hasOpenIssue = report.findings.some(
+    (f) => (f.severity === 'HIGH' || f.severity === 'MEDIUM') && f.status === 'open'
+  );
+  return hasOpenIssue ? 'review' : 'clean';
 }
 
 function makeShortName(name: string): string {
