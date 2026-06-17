@@ -70,6 +70,7 @@ export function WorkspaceSidebar({
     createClient,
     deleteClient,
     updateClientInfo,
+    updateActiveClientPeriod,
     setFiles,
     addMessage,
     setActiveWorkspaceFolder
@@ -300,6 +301,14 @@ export function WorkspaceSidebar({
     if (!source) {
       return;
     }
+
+    // 从选中文件夹名提取月份（如 "2026-01"、"2026年1月"）
+    const folderName = source.basePath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+    const monthMatch = folderName.match(/(\d{4})[年\-_./](\d{1,2})/);
+    const period = monthMatch
+      ? `${monthMatch[1]}-${monthMatch[2].padStart(2, '0')}`
+      : folderName || '未选择月份';
+    updateActiveClientPeriod(period);
 
     setActiveWorkspaceFolder({
       ...clientFolder,
