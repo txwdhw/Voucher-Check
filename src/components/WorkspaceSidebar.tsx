@@ -560,7 +560,7 @@ export function WorkspaceSidebar({
                 value={clientIndustry}
                 onChange={(event) => setClientIndustry(event.target.value)}
               >
-                <option value="" disabled>① 请选择行业</option>
+                <option value="" disabled hidden>① 请选择行业</option>
                 {industries.map((item) => (
                   <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
@@ -573,7 +573,7 @@ export function WorkspaceSidebar({
                 value={clientEntityType}
                 onChange={(event) => setClientEntityType(event.target.value)}
               >
-                <option value="" disabled>② 请选择实体类型</option>
+                <option value="" disabled hidden>② 请选择实体类型</option>
                 {entityTypes.map((item) => (
                   <option value={item.id} key={item.id}>{item.label}</option>
                 ))}
@@ -588,7 +588,7 @@ export function WorkspaceSidebar({
                 value={clientTaxpayerType}
                 onChange={(event) => setClientTaxpayerType(event.target.value)}
               >
-                <option value="" disabled>③ 请选择</option>
+                <option value="" disabled hidden>③ 请选择</option>
                 {constrainedTaxpayerTypes.map((item) => (
                   <option value={item.id} key={item.id}>
                     {item.label}
@@ -603,7 +603,7 @@ export function WorkspaceSidebar({
                 value={clientAccountingStandard}
                 onChange={(event) => setClientAccountingStandard(event.target.value)}
               >
-                <option value="" disabled>④ 请选择</option>
+                <option value="" disabled hidden>④ 请选择</option>
                 {constrainedAccountingStandards.map((item) => (
                   <option value={item.id} key={item.id}>
                     {item.label}
