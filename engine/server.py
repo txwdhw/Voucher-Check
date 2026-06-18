@@ -11,7 +11,13 @@ from typing import Any, Callable
 from voucher_checker.batch import BatchRunner
 from voucher_checker.checker import run_combined_checks
 from voucher_checker.exemption import ExemptionStore
-from voucher_checker.importer import ImportResult, build_field_mapping_result, import_balance_file, import_voucher_file
+from voucher_checker.importer import (
+    ImportResult,
+    VoucherLine,
+    build_field_mapping_result,
+    import_balance_file,
+    import_voucher_file,
+)
 from voucher_checker.json_utils import safe_dumps
 from voucher_checker.report import build_check_report, build_demo_report, generate_markdown_report
 from voucher_checker.rule_registry import RuleRegistry, get_default_registry
@@ -242,10 +248,17 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
     entity_type = params.get("entityType") or "corporate"
     client_rule_overrides = params.get("clientRuleOverrides") or []
 
-    progress(task_id, "配置", "加载豁免库与组合配置", 40)
+    progress(task_id, "配置", "加载豁免库与历史数据", 40)
     exemption_db = params.get("exemptionDbPath")
     exemption_store = ExemptionStore(exemption_db) if exemption_db else None
     enabled_layers = (params.get("options") or {}).get("layers") or ["L1", "L2", "L3"]
+
+    # 自动查找上期历史数据
+    history_lines = None
+    if voucher_file:
+        history_data = load_history_data(voucher_file["path"])
+        if history_data:
+            history_lines, _ = history_data
 
     progress(task_id, "L1+L2", "按行业-纳税人组合路由规则", 60)
     result = run_combined_checks(
@@ -256,6 +269,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         entity_type=entity_type,
         client_rule_overrides=client_rule_overrides,
         balance_accounts=balance_accounts,
+        history_lines=history_lines,
         exemption_store=exemption_store,
         enabled_layers=enabled_layers,
     )
@@ -532,6 +546,61 @@ def _task_to_dict(task: Any) -> dict[str, Any]:
             for b in task.per_book
         ],
     }
+
+
+def load_history_data(voucher_path: str) -> tuple[list[VoucherLine], list[Any]] | None:
+    """从工作空间目录结构中自动查找上一期数据。
+
+    目录结构约定：工作空间/客户名/2026-01/凭证.xls, 余额表.xls
+    当前凭证在 2026-02 → 向上找到 2026-01 → 加载其凭证和余额表。
+    """
+    current_file = Path(voucher_path)
+    if not current_file.exists():
+        return None
+
+    period_dir = current_file.parent  # 2026-02/
+    client_dir = period_dir.parent    # 客户名/
+    if not client_dir.is_dir():
+        return None
+
+    # 列出所有月份目录，排序取上一个
+    period_dirs = sorted(
+        [d for d in client_dir.iterdir() if d.is_dir()],
+        reverse=True,
+    )
+    history_dir = None
+    for d in period_dirs:
+        if d.resolve() < period_dir.resolve():
+            history_dir = d
+            break
+
+    if not history_dir:
+        return None
+
+    # 找历史凭证文件
+    voucher_files = list(history_dir.glob("*凭证*.xls*")) + list(history_dir.glob("*voucher*.xls*"))
+    if not voucher_files:
+        return None
+    history_voucher_path = str(voucher_files[0])
+
+    # 找历史余额表文件
+    balance_files = list(history_dir.glob("*余额*.xls*")) + list(history_dir.glob("*balance*.xls*"))
+    history_balance_path = str(balance_files[0]) if balance_files else None
+
+    try:
+        history_voucher = import_voucher_file(history_voucher_path)
+        history_balance = None
+        if history_balance_path:
+            try:
+                history_balance = import_balance_file(history_balance_path)
+            except Exception:
+                pass  # 余额表可选
+        return (
+            history_voucher.lines,
+            history_balance.accounts if history_balance else [],
+        )
+    except Exception:
+        return None
 
 
 def find_voucher_file(files: list[dict[str, Any]]) -> dict[str, Any] | None:

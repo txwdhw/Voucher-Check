@@ -44,12 +44,11 @@ def test_generate_markdown_report_renders_summary_and_findings() -> None:
     markdown = generate_markdown_report(report)
 
     assert "# 凭证检查报告" in markdown
-    assert "完整性评分：83/100" in markdown
-    assert "纳税人类型：小规模纳税人" in markdown
-    assert "会计准则/制度：小企业会计准则" in markdown
-    assert "| 1 | L1 | HIGH | L1-003 | 单张凭证借贷不平 | 记-001 |" in markdown
-    assert "文件 `D:/data/voucher.xlsx`，第 2 行，凭证 记-001，科目 银行存款" in markdown
+    assert "整体评分：83 分" in markdown
     assert "复核该凭证是否漏录分录。" in markdown
+    # 大白话报告使用新格式，不再包含旧版表格和章节标题
+    assert "为什么会有这个问题" in markdown
+    assert "建议怎么处理" in markdown
 
 
 def test_generate_markdown_report_handles_clean_report() -> None:
@@ -66,5 +65,4 @@ def test_generate_markdown_report_handles_clean_report() -> None:
         }
     )
 
-    assert "当前规则范围内未发现异常" in markdown
-    assert "可结合业务背景继续执行 L2/L3 复核" in markdown
+    assert "没发现什么问题" in markdown
