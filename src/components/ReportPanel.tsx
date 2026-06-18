@@ -441,6 +441,7 @@ function formatArtifactTimestamp(value: string) {
 
 function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
   const [openError, setOpenError] = useState('');
+  const removeArtifact = useArtifactStore((state) => state.removeArtifact);
 
   async function openWithLocalApp(artifact: GeneratedArtifact) {
     setOpenError('');
@@ -472,6 +473,14 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
                 </span>
                 <button type="button" className="artifact-open-button" onClick={() => void openWithLocalApp(artifact)}>
                   打开
+                </button>
+                <button
+                  type="button"
+                  className="artifact-delete-button"
+                  title="删除此文档"
+                  onClick={() => removeArtifact(artifact.id)}
+                >
+                  ×
                 </button>
               </div>
             ))}

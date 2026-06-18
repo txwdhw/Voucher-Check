@@ -15,6 +15,7 @@ interface ArtifactState {
   }) => GeneratedArtifact;
   setActiveArtifact: (artifactId: string | null) => void;
   getArtifacts: (scopeId: string) => GeneratedArtifact[];
+  removeArtifact: (artifactId: string) => void;
   clearArtifacts: (scopeId: string) => void;
 }
 
@@ -40,6 +41,11 @@ export const useArtifactStore = create<ArtifactState>()(
       },
       setActiveArtifact: (artifactId) => set({ activeArtifactId: artifactId }),
       getArtifacts: (scopeId) => get().artifacts.filter((artifact) => artifact.scopeId === scopeId),
+      removeArtifact: (artifactId) =>
+        set((state) => ({
+          artifacts: state.artifacts.filter((a) => a.id !== artifactId),
+          activeArtifactId: state.activeArtifactId === artifactId ? null : state.activeArtifactId,
+        })),
       clearArtifacts: (scopeId) =>
         set((state) => ({
           artifacts: state.artifacts.filter((a) => a.scopeId !== scopeId),
