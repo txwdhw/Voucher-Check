@@ -196,7 +196,58 @@ function VoucherReportSection() {
           </div>
         )}
       </div>
+
+      {report.findings.length > 0 ? (
+        <RuleEffectivenessSummary findings={report.findings} />
+      ) : null}
     </section>
+  );
+}
+
+/** 规则效果汇总 —— 每规则触发次数、确认率 */
+function RuleEffectivenessSummary({ findings }: { findings: Finding[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const ruleStats = useMemo(() => {
+    const map: Record<string, { total: number; confirmed: number; ignored: number; open: number }> = {};
+    for (const f of findings) {
+      const ruleId = f.rule_id || 'unknown';
+      if (!map[ruleId]) map[ruleId] = { total: 0, confirmed: 0, ignored: 0, open: 0 };
+      map[ruleId].total++;
+      if (f.status === 'confirmed') map[ruleId].confirmed++;
+      else if (f.status === 'ignored') map[ruleId].ignored++;
+      else map[ruleId].open++;
+    }
+    return Object.entries(map).sort((a, b) => b[1].total - a[1].total);
+  }, [findings]);
+
+  return (
+    <div className="rule-effectiveness">
+      <button className="panel-title rule-effect-title" onClick={() => setExpanded((v) => !v)}>
+        <span>规则效果</span>
+        <small>{expanded ? '收起' : '展开'}</small>
+      </button>
+      {expanded ? (
+        <div className="rule-effect-table">
+          {ruleStats.map(([ruleId, stats]) => {
+            const confirmRate = stats.total > 0 ? Math.round((stats.confirmed / stats.total) * 100) : 0;
+            const barColor = confirmRate >= 80 ? 'var(--green)' : confirmRate >= 40 ? 'var(--amber)' : 'var(--muted)';
+            return (
+              <div className="rule-effect-row" key={ruleId}>
+                <code className="rule-effect-id">{ruleId}</code>
+                <div className="rule-effect-bar-wrapper">
+                  <div className="rule-effect-bar" style={{ width: `${confirmRate}%`, background: barColor }} />
+                </div>
+                <span className="rule-effect-percent">{confirmRate}%</span>
+                <span className="rule-effect-detail">
+                  {stats.confirmed}确认 / {stats.ignored}忽略 / {stats.open}待处理
+                </span>
+              </div>
+            );
+          })}
+          <p className="rule-effect-hint">确认率 = 确认为真实问题的比例。高确认率说明规则命中准确，低确认率可能需要调整阈值或豁免。</p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
