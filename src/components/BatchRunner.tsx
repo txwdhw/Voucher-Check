@@ -68,6 +68,14 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
     return pagedClients.every((c) => selected.has(c.id));
   }
 
+  function selectAllFiltered() {
+    setSelected(new Set(filteredClients.map((c) => c.id)));
+  }
+
+  function clearAll() {
+    setSelected(new Set());
+  }
+
   function toggleVisible() {
     if (isAllVisibleSelected()) {
       setSelected((prev) => {
@@ -96,18 +104,10 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
     });
   }
 
-  function toggleAll() {
-    if (selected.size === readyClients.length) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(readyClients.map((c) => c.id)));
-    }
-  }
-
   async function runBatch() {
     if (selected.size === 0) return;
     setBatchStatus('running');
-    const clientList = readyClients.filter((c) => selected.has(c.id));
+    const clientList = filteredClients.filter((c) => selected.has(c.id));
     const batchResults: ClientCheckResult[] = clientList.map((c) => ({
       clientName: c.name,
       clientId: c.id,
@@ -204,6 +204,8 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
               value={search}
               onChange={(e) => { setSearch(e.target.value); setClientPage(0); }}
             />
+            <button className="secondary-button" onClick={selectAllFiltered}>全选</button>
+            <button className="secondary-button" onClick={clearAll}>清空</button>
             <button className="secondary-button" onClick={toggleVisible}>
               {isAllVisibleSelected() ? '取消本页' : '勾选本页'}
             </button>
