@@ -665,15 +665,29 @@ function ModelPicker({
   onOpenSettings: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
   const info = MODEL_DISPLAY[activeModelId];
+  const btnRef = useRef<HTMLButtonElement>(null);
 
   // 点击外部关闭
-  const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    // 计算 fixed 定位
+    if (btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      setDropdownStyle({
+        position: 'fixed',
+        top: rect.top - 8,
+        left: rect.left,
+        transform: 'translateY(-100%)',
+      });
+    }
     function handleClick(e: MouseEvent) {
-      if (rowRef.current && !rowRef.current.contains(e.target as Node)) {
-        setOpen(false);
+      if (btnRef.current && !btnRef.current.contains(e.target as Node)) {
+        const dd = document.querySelector('.model-dropdown');
+        if (dd && !dd.contains(e.target as Node)) {
+          setOpen(false);
+        }
       }
     }
     document.addEventListener('mousedown', handleClick);
@@ -681,15 +695,15 @@ function ModelPicker({
   }, [open]);
 
   return (
-    <div className="model-row" ref={rowRef}>
+    <div className="model-row">
       <span className="model-row-label">模型</span>
-      <button type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
+      <button ref={btnRef} type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
         {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
         <span className="model-picker-arrow">{open ? '▴' : '▾'}</span>
       </button>
 
       {open ? (
-        <div className="model-dropdown">
+        <div className="model-dropdown" style={dropdownStyle}>
           {builtInModels.map((model) => {
             const m = MODEL_DISPLAY[model.id];
             return (

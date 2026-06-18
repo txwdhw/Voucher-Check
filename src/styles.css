@@ -3900,17 +3900,13 @@ select,
 }
 
 .model-dropdown {
-  position: absolute;
-  top: 100%;
-  left: 0;
   z-index: 999;
   display: grid;
   gap: 1px;
-  margin-top: 3px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: #fff;
-  box-shadow: 0 12px 32px rgb(31 42 42 / 0.15);
+  box-shadow: 0 -6px 32px rgb(31 42 42 / 0.15);
   padding: 6px;
   min-width: 180px;
 }
