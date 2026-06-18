@@ -39,6 +39,11 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
     setBatchStatus(nextStatus);
   }
 
+  const [search, setSearch] = useState('');
+  const [clientPage, setClientPage] = useState(0);
+  const [resultPage, setResultPage] = useState(0);
+  const PAGE_SIZE = 5;
+
   // 只显示已选择月份的客户
   const readyClients = clients.filter((c) => {
     const data = workspaceData[c.id];
@@ -46,6 +51,38 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
     const hasVoucher = files.some((f) => f.type === 'voucher');
     return hasVoucher && c.period !== '未选择月份';
   });
+
+  const filteredClients = search.trim()
+    ? readyClients.filter((c) => c.name.includes(search) || c.shortName.includes(search) || c.industry.includes(search))
+    : readyClients;
+
+  const pagedClients = filteredClients.slice(clientPage * PAGE_SIZE, (clientPage + 1) * PAGE_SIZE);
+  const totalClientPages = Math.ceil(filteredClients.length / PAGE_SIZE);
+
+  const pagedResults = results.slice(resultPage * PAGE_SIZE, (resultPage + 1) * PAGE_SIZE);
+  const totalResultPages = Math.ceil(results.length / PAGE_SIZE);
+
+  // 搜索或分页变化时，第 0 页的高亮应该以当前可见客户为准
+  function isAllVisibleSelected() {
+    if (pagedClients.length === 0) return false;
+    return pagedClients.every((c) => selected.has(c.id));
+  }
+
+  function toggleVisible() {
+    if (isAllVisibleSelected()) {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        pagedClients.forEach((c) => next.delete(c.id));
+        return next;
+      });
+    } else {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        pagedClients.forEach((c) => next.add(c.id));
+        return next;
+      });
+    }
+  }
 
   function toggleClient(clientId: string) {
     setSelected((prev) => {
@@ -161,10 +198,16 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
       ) : (
         <>
           <div className="batch-toolbar">
-            <button className="secondary-button" onClick={toggleAll}>
-              {selected.size === readyClients.length ? '取消全选' : '全选'}
+            <input
+              className="batch-search"
+              placeholder="搜索客户名称…"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setClientPage(0); }}
+            />
+            <button className="secondary-button" onClick={toggleVisible}>
+              {isAllVisibleSelected() ? '取消本页' : '勾选本页'}
             </button>
-            <span className="batch-count">已选 {selected.size} / {readyClients.length} 个客户</span>
+            <span className="batch-count">已选 {selected.size} / {filteredClients.length} 个</span>
             <button
               className="primary-button"
               disabled={selected.size === 0 || batchStatus === 'running'}
@@ -177,7 +220,7 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="batch-client-list">
-            {readyClients.map((client) => {
+            {pagedClients.map((client) => {
               const checked = selected.has(client.id);
               const result = results.find((r) => r.clientId === client.id);
               return (
@@ -213,6 +256,14 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
             })}
           </div>
 
+          {totalClientPages > 1 ? (
+            <div className="batch-pagination">
+              <button disabled={clientPage === 0} onClick={() => setClientPage((p) => p - 1)}>上一页</button>
+              <span>{clientPage + 1} / {totalClientPages}</span>
+              <button disabled={clientPage >= totalClientPages - 1} onClick={() => setClientPage((p) => p + 1)}>下一页</button>
+            </div>
+          ) : null}
+
           {batchStatus === 'done' ? (
             <section className="batch-summary">
               <h3>检查完成 · 共 {results.length} 套，平均 {avgScore} 分</h3>
@@ -233,7 +284,7 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {results.map((r) => (
+                  {pagedResults.map((r) => (
                     <tr
                       key={r.clientId}
                       className={r.status === 'done' ? 'clickable' : ''}
@@ -260,6 +311,13 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                   ))}
                 </tbody>
               </table>
+              {totalResultPages > 1 ? (
+                <div className="batch-pagination">
+                  <button disabled={resultPage === 0} onClick={() => setResultPage((p) => p - 1)}>上一页</button>
+                  <span>{resultPage + 1} / {totalResultPages}</span>
+                  <button disabled={resultPage >= totalResultPages - 1} onClick={() => setResultPage((p) => p + 1)}>下一页</button>
+                </div>
+              ) : null}
             </section>
           ) : null}
         </>
