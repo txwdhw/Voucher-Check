@@ -417,31 +417,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           />
         </div>
         <div className="compose-toolbar">
-          <div className="model-row">
-            <span className="model-row-label">模型</span>
-            <select
-              className="model-select"
-              value={activeModelId}
-              onChange={(event) => setActiveModelId(event.target.value)}
-            >
-              {builtInModels.map((model) => {
-                const info = MODEL_DISPLAY[model.id];
-                return (
-                  <option value={model.id} key={model.id}>
-                    {model.id === 'auto' ? 'Auto · 自动选择' : `${info?.shortName ?? model.model}`}
-                  </option>
-                );
-              })}
-            </select>
-            <button
-              type="button"
-              className="model-custom-btn"
-              title="配置自定义模型"
-              onClick={onOpenSettings}
-            >
-              + 自定义
-            </button>
-          </div>
+          <ModelPicker activeModelId={activeModelId} onSelect={setActiveModelId} onOpenSettings={onOpenSettings} />
           <div className="compose-tools">
             <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -675,4 +651,66 @@ function stripThinkingContent(value: string) {
     .replace(/(?:^|\n)\s*(?:思考过程|推理过程|分析过程)[:：][\s\S]*?(?=\n\s*(?:最终结论|结论|正文|方案)[:：]|\n#|\n##|$)/g, '\n')
     .replace(/^\s*(?:最终结论|结论|正文|方案)[:：]\s*/m, '')
     .trim();
+}
+
+
+/** 自定义模型下拉选择器 —— 显示 Logo 圆 + 名称 */
+function ModelPicker({
+  activeModelId,
+  onSelect,
+  onOpenSettings,
+}: {
+  activeModelId: string;
+  onSelect: (id: string) => void;
+  onOpenSettings: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const info = MODEL_DISPLAY[activeModelId];
+
+  return (
+    <div className="model-row" onMouseLeave={() => setOpen(false)}>
+      <span className="model-row-label">模型</span>
+      <button type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
+        <span className="model-picker-logo" style={{ background: info?.color ?? '#667575' }}>
+          {info?.logo ?? '?'}
+        </span>
+        <span className="model-picker-name">
+          {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
+        </span>
+        <span className="model-picker-arrow">▾</span>
+      </button>
+
+      {open ? (
+        <div className="model-dropdown" onMouseDown={(e) => e.preventDefault()}>
+          {builtInModels.map((model) => {
+            const m = MODEL_DISPLAY[model.id];
+            return (
+              <button
+                key={model.id}
+                type="button"
+                className={`model-dropdown-item ${model.id === activeModelId ? 'active' : ''}`}
+                onClick={() => { onSelect(model.id); setOpen(false); }}
+              >
+                <span className="model-picker-logo" style={{ background: m?.color ?? '#667575' }}>
+                  {m?.logo ?? '?'}
+                </span>
+                <span>{model.id === 'auto' ? 'Auto · 自动选择' : m?.shortName ?? model.model}</span>
+              </button>
+            );
+          })}
+          <div className="model-dropdown-divider" />
+          <button
+            type="button"
+            className="model-dropdown-custom"
+            onClick={() => { onOpenSettings(); setOpen(false); }}
+          >
+            <span className="model-picker-logo" style={{ background: 'transparent', border: '1px dashed var(--line-strong)', color: 'var(--muted)' }}>
+              +
+            </span>
+            <span>自定义模型…</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
