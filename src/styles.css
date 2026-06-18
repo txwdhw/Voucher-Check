@@ -3863,3 +3863,46 @@ select,
 
 .batch-result-table tbody tr.viewed { opacity: 0.45; }
 .batch-result-table tbody tr.viewed td { color: var(--muted); }
+
+/* === 模型选择芯片 === */
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.model-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  padding: 2px 8px 2px 4px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.model-chip:hover { border-color: var(--line-strong); }
+.model-chip.active { border-color: var(--green); background: var(--green-soft); }
+
+.model-chip-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.model-chip-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}

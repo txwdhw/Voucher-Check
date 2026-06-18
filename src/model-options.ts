@@ -1,49 +1,35 @@
 import type { ModelConfig } from './types/api';
 
+interface ModelDisplayInfo {
+  provider: string;
+  shortName: string;
+  color: string;
+  logo: string;  // 简单 SVG 路径或单字母
+}
+
+export const MODEL_DISPLAY: Record<string, ModelDisplayInfo> = {
+  'auto':          { provider: 'Auto',   shortName: '自动',   color: '#667575', logo: 'A' },
+  'deepseek-v4-pro':   { provider: 'DeepSeek', shortName: 'V4 Pro', color: '#4F46E5', logo: 'D' },
+  'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'V4 Flash', color: '#6366F1', logo: 'D' },
+  'glm':               { provider: '智谱',    shortName: 'GLM-4',   color: '#2563EB', logo: 'G' },
+  'kimi':              { provider: '月之暗面', shortName: 'Kimi',   color: '#8B5CF6', logo: 'K' },
+  'ollama':            { provider: '本地',     shortName: 'Qwen 7B', color: '#6B7280', logo: 'O' },
+};
+
 export const builtInModels: ModelConfig[] = [
-  {
-    id: 'auto',
-    provider: 'Auto',
-    baseUrl: 'local://router',
-    model: '自动选择'
-  },
-  {
-    id: 'deepseek-v4-flash',
-    provider: 'DeepSeek V4 Flash',
-    baseUrl: 'https://api.deepseek.com',
-    model: 'deepseek-v4-flash'
-  },
-  {
-    id: 'deepseek-v4-pro',
-    provider: 'DeepSeek V4 Pro',
-    baseUrl: 'https://api.deepseek.com',
-    model: 'deepseek-v4-pro'
-  },
-  {
-    id: 'glm',
-    provider: '智谱 GLM',
-    baseUrl: 'https://open.bigmodel.cn',
-    model: 'glm-4'
-  },
-  {
-    id: 'kimi',
-    provider: 'Moonshot Kimi',
-    baseUrl: 'https://api.moonshot.cn',
-    model: 'moonshot-v1-32k'
-  },
-  {
-    id: 'ollama',
-    provider: 'Ollama',
-    baseUrl: 'http://localhost:11434',
-    model: 'qwen2.5:7b'
-  }
+  { id: 'auto', provider: 'Auto', baseUrl: 'local://router', model: '自动选择' },
+  { id: 'deepseek-v4-pro', provider: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-pro' },
+  { id: 'deepseek-v4-flash', provider: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
+  { id: 'glm', provider: '智谱', baseUrl: 'https://open.bigmodel.cn', model: 'glm-4' },
+  { id: 'kimi', provider: '月之暗面', baseUrl: 'https://api.moonshot.cn', model: 'moonshot-v1-32k' },
+  { id: 'ollama', provider: 'Ollama', baseUrl: 'http://localhost:11434', model: 'qwen2.5:7b' },
 ];
 
 export type ModelTaskType = 'short-chat' | 'report-summary' | 'audit-review' | 'complex-reasoning';
 
 export function getModelLabel(modelId: string) {
-  const model = builtInModels.find((item) => item.id === modelId) ?? builtInModels[0];
-  return model.id === 'auto' ? 'Auto' : `${model.provider} · ${model.model}`;
+  const info = MODEL_DISPLAY[modelId];
+  return info ? info.shortName : modelId;
 }
 
 export function resolveModelForTask(modelId: string, taskType: ModelTaskType) {

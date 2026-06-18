@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat-store';
 import { useArtifactStore } from '../stores/artifact-store';
-import { builtInModels, resolveModelForTask } from '../model-options';
+import { builtInModels, MODEL_DISPLAY, resolveModelForTask } from '../model-options';
 import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
 
 export function InputBar() {
@@ -418,19 +418,25 @@ export function InputBar() {
         </div>
         <div className="compose-toolbar">
           <div className="model-row">
-            <span>当前模型</span>
-            <select
-              value={activeModelId}
-              aria-label="选择当前模型"
-              onChange={(event) => setActiveModelId(event.target.value)}
-            >
-              {builtInModels.map((model) => (
-                <option value={model.id} key={model.id}>
-                  {model.id === 'auto' ? 'Auto 自动选择' : `${model.provider} · ${model.model}`}
-                </option>
-              ))}
-            </select>
-            <small>{getModelDescription(activeModelId)}</small>
+            {builtInModels.map((model) => (
+              <button
+                key={model.id}
+                type="button"
+                className={`model-chip ${model.id === activeModelId ? 'active' : ''}`}
+                title={model.id === 'auto' ? '自动选择模型' : `${MODEL_DISPLAY[model.id]?.provider ?? model.provider} · ${MODEL_DISPLAY[model.id]?.shortName ?? model.model}`}
+                onClick={() => setActiveModelId(model.id)}
+              >
+                <span
+                  className="model-chip-logo"
+                  style={{ background: MODEL_DISPLAY[model.id]?.color ?? '#667575' }}
+                >
+                  {MODEL_DISPLAY[model.id]?.logo ?? '?'}
+                </span>
+                <span className="model-chip-name">
+                  {model.id === 'auto' ? 'Auto' : MODEL_DISPLAY[model.id]?.shortName ?? model.model}
+                </span>
+              </button>
+            ))}
           </div>
           <div className="compose-tools">
             <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>
@@ -546,22 +552,6 @@ function formatImportPreview(preview: ImportPreviewResult) {
 
   lines.push('', preview.ok ? '已完成导入确认，可发送“凭证分析”开始检查。' : '建议先修正以上问题，再开始检查。');
   return lines.join('\n');
-}
-
-function getModelDescription(modelId: string) {
-  if (modelId === 'auto') {
-    return '普通问答用 Flash，报告解释和复核建议用 Pro';
-  }
-  if (modelId === 'deepseek-v4-flash') {
-    return '轻量问答和简短解释，优先节省 Token 成本';
-  }
-  if (modelId === 'deepseek-v4-pro') {
-    return '复杂复核、报告解释和高风险问题推理';
-  }
-  if (modelId === 'ollama') {
-    return '本地模型，适合敏感凭证问答';
-  }
-  return '第三方模型，需在模型设置中配置 API Key 后启用';
 }
 
 function inferModelTaskType(text: string, hasReport: boolean) {
