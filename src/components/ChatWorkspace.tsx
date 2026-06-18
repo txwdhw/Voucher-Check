@@ -91,7 +91,7 @@ export function ChatWorkspace() {
               <MessageList />
             </div>
 
-            <InputBar />
+            <InputBar onOpenSettings={() => setSettingsOpen(true)} />
           </section>
         </section>
 

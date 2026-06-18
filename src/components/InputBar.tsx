@@ -4,7 +4,7 @@ import { useArtifactStore } from '../stores/artifact-store';
 import { builtInModels, MODEL_DISPLAY, resolveModelForTask } from '../model-options';
 import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
 
-export function InputBar() {
+export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [draft, setDraft] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const {
@@ -418,25 +418,29 @@ export function InputBar() {
         </div>
         <div className="compose-toolbar">
           <div className="model-row">
-            {builtInModels.map((model) => (
-              <button
-                key={model.id}
-                type="button"
-                className={`model-chip ${model.id === activeModelId ? 'active' : ''}`}
-                title={model.id === 'auto' ? '自动选择模型' : `${MODEL_DISPLAY[model.id]?.provider ?? model.provider} · ${MODEL_DISPLAY[model.id]?.shortName ?? model.model}`}
-                onClick={() => setActiveModelId(model.id)}
-              >
-                <span
-                  className="model-chip-logo"
-                  style={{ background: MODEL_DISPLAY[model.id]?.color ?? '#667575' }}
-                >
-                  {MODEL_DISPLAY[model.id]?.logo ?? '?'}
-                </span>
-                <span className="model-chip-name">
-                  {model.id === 'auto' ? 'Auto' : MODEL_DISPLAY[model.id]?.shortName ?? model.model}
-                </span>
-              </button>
-            ))}
+            <span className="model-row-label">模型</span>
+            <select
+              className="model-select"
+              value={activeModelId}
+              onChange={(event) => setActiveModelId(event.target.value)}
+            >
+              {builtInModels.map((model) => {
+                const info = MODEL_DISPLAY[model.id];
+                return (
+                  <option value={model.id} key={model.id}>
+                    {model.id === 'auto' ? 'Auto · 自动选择' : `${info?.shortName ?? model.model}`}
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              type="button"
+              className="model-custom-btn"
+              title="配置自定义模型"
+              onClick={onOpenSettings}
+            >
+              + 自定义
+            </button>
           </div>
           <div className="compose-tools">
             <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>

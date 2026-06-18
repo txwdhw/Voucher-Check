@@ -3864,45 +3864,44 @@ select,
 .batch-result-table tbody tr.viewed { opacity: 0.45; }
 .batch-result-table tbody tr.viewed td { color: var(--muted); }
 
-/* === 模型选择芯片 === */
+/* === 模型选择 === */
 .model-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  gap: 5px;
 }
 
-.model-chip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: #fff;
-  padding: 2px 8px 2px 4px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-
-.model-chip:hover { border-color: var(--line-strong); }
-.model-chip.active { border-color: var(--green); background: var(--green-soft); }
-
-.model-chip-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 9px;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
-.model-chip-name {
-  font-size: 10px;
+.model-row-label {
+  font-size: 11px;
+  color: var(--muted);
   font-weight: 700;
+}
+
+.model-select {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
   color: var(--ink);
-  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 6px;
+  outline: none;
+}
+
+.model-select:focus { border-color: var(--green); }
+
+.model-custom-btn {
+  border: 1px dashed var(--line-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+.model-custom-btn:hover {
+  border-style: solid;
+  border-color: var(--green);
+  color: var(--green);
 }
