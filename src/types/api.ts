@@ -200,6 +200,7 @@ export interface GeneratedArtifact {
   content: string;
   sourcePrompt: string;
   createdAt: string;
+  path?: string;
 }
 
 export interface SaveArtifactParams {

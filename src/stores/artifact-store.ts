@@ -12,6 +12,7 @@ interface ArtifactState {
     title: string;
     content: string;
     sourcePrompt: string;
+    path?: string;
   }) => GeneratedArtifact;
   setActiveArtifact: (artifactId: string | null) => void;
   getArtifacts: (scopeId: string) => GeneratedArtifact[];
@@ -30,7 +31,7 @@ export const useArtifactStore = create<ArtifactState>()(
         const artifact: GeneratedArtifact = {
           id: `artifact-${Date.now()}-${Math.random().toString(16).slice(2)}`,
           createdAt,
-          ...input
+          ...input,
         };
         set((state) => ({
           artifacts: [artifact, ...state.artifacts].slice(0, 80),

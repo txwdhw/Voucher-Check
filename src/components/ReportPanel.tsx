@@ -441,6 +441,7 @@ function formatArtifactTimestamp(value: string) {
 
 function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
   const [openError, setOpenError] = useState('');
+  const [contextMenu, setContextMenu] = useState<{ artifactId: string; x: number; y: number } | null>(null);
   const removeArtifact = useArtifactStore((state) => state.removeArtifact);
 
   async function openWithLocalApp(artifact: GeneratedArtifact) {
@@ -455,8 +456,15 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
     }
   }
 
+  function handleContextMenu(artifactId: string, event: React.MouseEvent) {
+    event.preventDefault();
+    setContextMenu({ artifactId, x: event.clientX, y: event.clientY });
+  }
+
+  const menuArtifact = contextMenu ? artifacts.find((a) => a.id === contextMenu.artifactId) : null;
+
   return (
-    <div className="artifact-panel-block">
+    <div className="artifact-panel-block" onClick={() => setContextMenu(null)}>
       {artifacts.length ? (
         <>
           <div className="artifact-list">
@@ -465,23 +473,13 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
                 className="artifact-item"
                 key={artifact.id}
                 onDoubleClick={() => void openWithLocalApp(artifact)}
-                title="双击保存为本机文件并打开"
+                onContextMenu={(e) => handleContextMenu(artifact.id, e)}
+                title="右击查看更多操作"
               >
                 <span className="artifact-item-copy">
                   <strong>{artifact.title}</strong>
                   <span>{artifactTypeLabel(artifact.type)} · {new Date(artifact.createdAt).toLocaleTimeString()}</span>
                 </span>
-                <button type="button" className="artifact-open-button" onClick={() => void openWithLocalApp(artifact)}>
-                  打开
-                </button>
-                <button
-                  type="button"
-                  className="artifact-delete-button"
-                  title="删除此文档"
-                  onClick={() => removeArtifact(artifact.id)}
-                >
-                  ×
-                </button>
               </div>
             ))}
           </div>
@@ -490,7 +488,64 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
       ) : (
         <div className="empty-artifact-note">当前上下文还没有文档产出。</div>
       )}
+
+      {contextMenu && menuArtifact ? (
+        <div
+          className="artifact-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {menuArtifact.path ? (
+            <button onClick={() => {
+              setContextMenu(null);
+              void window.voucherAI.openPath(menuArtifact.path!);
+            }}>
+              <IconFolder />
+              <span>查看路径</span>
+              <small className="artifact-path-hint">{menuArtifact.path}</small>
+            </button>
+          ) : null}
+          <button onClick={() => {
+            setContextMenu(null);
+            void openWithLocalApp(menuArtifact);
+          }}>
+            <IconOpen />
+            <span>打开文件</span>
+          </button>
+          <button className="danger" onClick={() => {
+            setContextMenu(null);
+            removeArtifact(menuArtifact.id);
+          }}>
+            <IconTrash />
+            <span>删除文档</span>
+          </button>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+function IconFolder() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M3 6h7l2 2h9v10H3z" />
+    </svg>
+  );
+}
+
+function IconOpen() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M10 4H4v16h16V10M14 4h6v6M20 4L10 14" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function IconTrash() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M5 6h14l-1 15H6L5 6zM9 3h6v3H9z" strokeLinejoin="round" />
+    </svg>
   );
 }
 

@@ -363,6 +363,7 @@ export function InputBar() {
         title: `${activeClient.name} ${activeClient.period} 检查报告`,
         content: markdown_report,
         sourcePrompt: '生成检查报告',
+        path: reportPath,
       });
       addMessage({
         id: crypto.randomUUID(),
