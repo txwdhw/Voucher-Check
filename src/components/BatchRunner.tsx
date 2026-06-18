@@ -111,15 +111,22 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
           low: report.issues_by_severity.LOW ?? 0,
           info: report.issues_by_severity.INFO ?? 0,
         };
-        // 同步更新客户卡片状态
+        // 同步更新客户卡片状态 + 写入 workspace 数据（让右侧产出栏有 findings）
         const hasIssues = (report.issues_by_severity.HIGH ?? 0) > 0 || (report.issues_by_severity.MEDIUM ?? 0) > 0;
-        useChatStore.setState((state) => ({
-          clients: state.clients.map((c) =>
-            c.id === client.id
-              ? { ...c, status: hasIssues ? 'review' : 'clean', score: report.score, updatedAt: new Date().toISOString() }
-              : c
-          ),
-        }));
+        useChatStore.setState((state) => {
+          const data = state.workspaceData[client.id] ?? { files: [], messages: [], activeReport: null, folder: null };
+          return {
+            clients: state.clients.map((c) =>
+              c.id === client.id
+                ? { ...c, status: hasIssues ? 'review' : 'clean', score: report.score, updatedAt: new Date().toISOString() }
+                : c
+            ),
+            workspaceData: {
+              ...state.workspaceData,
+              [client.id]: { ...data, activeReport: report },
+            },
+          };
+        });
       } catch (err) {
         batchResults[i] = {
           ...batchResults[i],
@@ -233,6 +240,11 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                       onClick={() => {
                         if (r.status === 'done') {
                           setActiveClient(r.clientId);
+                          // 将该客户报告载入右侧产出栏
+                          const data = useChatStore.getState().workspaceData[r.clientId];
+                          if (data?.activeReport) {
+                            useChatStore.setState({ activeReport: data.activeReport });
+                          }
                           onClose();
                         }
                       }}
