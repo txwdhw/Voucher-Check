@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat-store';
 import { useArtifactStore } from '../stores/artifact-store';
 import { builtInModels, MODEL_DISPLAY, resolveModelForTask } from '../model-options';
@@ -667,8 +667,21 @@ function ModelPicker({
   const [open, setOpen] = useState(false);
   const info = MODEL_DISPLAY[activeModelId];
 
+  // 点击外部关闭
+  const rowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function handleClick(e: MouseEvent) {
+      if (rowRef.current && !rowRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [open]);
+
   return (
-    <div className="model-row" onMouseLeave={() => setOpen(false)}>
+    <div className="model-row" ref={rowRef}>
       <span className="model-row-label">模型</span>
       <button type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
         <span className="model-picker-logo" style={{ background: info?.color ?? '#667575' }}>
@@ -677,11 +690,11 @@ function ModelPicker({
         <span className="model-picker-name">
           {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
         </span>
-        <span className="model-picker-arrow">▾</span>
+        <span className="model-picker-arrow">{open ? '▴' : '▾'}</span>
       </button>
 
       {open ? (
-        <div className="model-dropdown" onMouseDown={(e) => e.preventDefault()}>
+        <div className="model-dropdown">
           {builtInModels.map((model) => {
             const m = MODEL_DISPLAY[model.id];
             return (
