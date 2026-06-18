@@ -16,7 +16,7 @@ interface ClientCheckResult {
   error?: string;
 }
 
-export function BatchRunner() {
+export function BatchRunner({ onClose }: { onClose: () => void }) {
   const clients = useChatStore((state) => state.clients);
   const workspaceData = useChatStore((state) => state.workspaceData);
   const workspaceRoot = useChatStore((state) => state.workspaceRoot);
@@ -99,6 +99,15 @@ export function BatchRunner() {
           low: report.issues_by_severity.LOW ?? 0,
           info: report.issues_by_severity.INFO ?? 0,
         };
+        // 同步更新客户卡片状态
+        const hasIssues = (report.issues_by_severity.HIGH ?? 0) > 0 || (report.issues_by_severity.MEDIUM ?? 0) > 0;
+        useChatStore.setState((state) => ({
+          clients: state.clients.map((c) =>
+            c.id === client.id
+              ? { ...c, status: hasIssues ? 'review' : 'clean', score: report.score, updatedAt: new Date().toISOString() }
+              : c
+          ),
+        }));
       } catch (err) {
         batchResults[i] = {
           ...batchResults[i],
@@ -212,6 +221,7 @@ export function BatchRunner() {
                       onClick={() => {
                         if (r.status === 'done') {
                           setActiveClient(r.clientId);
+                          onClose();
                         }
                       }}
                       title={r.status === 'done' ? `点击跳转到 ${r.clientName} 的检查结果` : ''}

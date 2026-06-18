@@ -351,7 +351,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
 
             {activeTab === 'exemption' ? <ExemptionCenter /> : null}
             {activeTab === 'rules' ? <RuleManager /> : null}
-            {activeTab === 'batch' ? <BatchRunner /> : null}
+            {activeTab === 'batch' ? <BatchRunner onClose={onClose} /> : null}
           </div>
         </div>
       </section>
