@@ -3860,3 +3860,6 @@ select,
 }
 .batch-pagination button:disabled { opacity: 0.35; cursor: default; }
 .batch-pagination span { font-size: 11px; color: var(--muted); }
+
+.batch-result-table tbody tr.viewed { opacity: 0.45; }
+.batch-result-table tbody tr.viewed td { color: var(--muted); }

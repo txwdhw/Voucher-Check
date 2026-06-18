@@ -7,6 +7,7 @@ type BatchStatus = 'idle' | 'running' | 'done';
 // 模块级变量：批量结果在关闭设置面板后依然保留
 let savedBatchResults: ClientCheckResult[] = [];
 let savedBatchStatus: BatchStatus = 'idle';
+let savedViewedClients = new Set<string>();
 
 interface ClientCheckResult {
   clientName: string;
@@ -18,6 +19,7 @@ interface ClientCheckResult {
   low: number;
   info: number;
   error?: string;
+  viewed?: boolean;
 }
 
 export function BatchRunner({ onClose }: { onClose: () => void }) {
@@ -29,6 +31,7 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState<BatchStatus>(savedBatchStatus);
   const [results, setResults] = useState<ClientCheckResult[]>(savedBatchResults);
+  const [viewedClients, setViewedClients] = useState<Set<string>>(savedViewedClients);
   const [currentIndex, setCurrentIndex] = useState(-1);
 
   // 状态变更时同步到模块变量，防止组件卸载后丢失
@@ -289,11 +292,18 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                   {pagedResults.map((r) => (
                     <tr
                       key={r.clientId}
-                      className={r.status === 'done' ? 'clickable' : ''}
+                      className={[
+                        r.status === 'done' ? 'clickable' : '',
+                        viewedClients.has(r.clientId) ? 'viewed' : '',
+                      ].filter(Boolean).join(' ')}
                       onClick={() => {
                         if (r.status === 'done') {
+                          // 标记为已查看
+                          const next = new Set(viewedClients);
+                          next.add(r.clientId);
+                          setViewedClients(next);
+                          savedViewedClients = next;
                           setActiveClient(r.clientId);
-                          // 将该客户报告载入右侧产出栏
                           const data = useChatStore.getState().workspaceData[r.clientId];
                           if (data?.activeReport) {
                             useChatStore.setState({ activeReport: data.activeReport });
@@ -301,14 +311,14 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                           onClose();
                         }
                       }}
-                      title={r.status === 'done' ? `点击跳转到 ${r.clientName} 的检查结果` : ''}
+                      title={r.status === 'done' ? (viewedClients.has(r.clientId) ? '已查看' : `点击查看 ${r.clientName} 的检查结果`) : ''}
                     >
                       <td>{r.clientName}</td>
                       <td className={r.score >= 80 ? 'text-green' : r.score >= 60 ? 'text-amber' : 'text-red'}>{r.score}</td>
                       <td className={r.high > 0 ? 'text-red' : ''}>{r.high}</td>
                       <td className={r.medium > 0 ? 'text-amber' : ''}>{r.medium}</td>
                       <td>{r.low}</td>
-                      <td>{r.status === 'failed' ? r.error?.slice(0, 20) : r.status === 'done' ? '✓ 点击查看' : '—'}</td>
+                      <td>{r.status === 'failed' ? r.error?.slice(0, 20) : r.status === 'done' ? (viewedClients.has(r.clientId) ? '✓ 已查看' : '→ 点击查看') : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
