@@ -111,12 +111,12 @@ def check_historical_continuity(
         if history_total == 0 and current_total == 0:
             continue
 
-        # 小额跳过
-        if _should_skip_account(account, current_total):
+        # 金额太小跳过
+        if _skip_by_amount(current_total):
             continue
 
-        # 本期有而上期没有 —— 排除资产负债表科目
-        if history_total == 0 and current_total > 0:
+        # 本期有而上期没有 —— 仅排除资产负债表科目
+        if history_total == 0 and current_total > 0 and not _skip_new_account_check(account):
             findings.append(
                 build_finding(
                     finding_id=f"F-L3-002-NEW-{index:03d}",
@@ -138,11 +138,11 @@ def check_historical_continuity(
             )
             continue
 
-        # 金额突变 —— 同时满足百分比和绝对值两个条件
+        # 金额突变 —— 所有科目参与，同时满足百分比和绝对值两个条件
         if history_total > 0:
             deviation = abs(current_total - history_total) / history_total
             abs_diff = abs(current_total - history_total)
-            if deviation > threshold and abs_diff > _MIN_ABS_DEVIATION:
+            if deviation > threshold and abs_diff > _MIN_ABS_DEVIATION and not _skip_by_amount(current_total):
                 findings.append(
                     build_finding(
                         finding_id=f"F-L3-002-DEV-{index:03d}",
@@ -199,8 +199,8 @@ def check_amount_spike(
         if avg == 0:
             continue
 
-        # 小额豁免 + 资产负债表科目跳过
-        if _should_skip_account(account, current_total):
+        # 金额太小跳过
+        if _skip_by_amount(current_total):
             continue
 
         deviation = abs(current_total - avg) / avg
@@ -251,10 +251,10 @@ def aggregate_by_account(lines: list[VoucherLine]) -> dict[str, float]:
 
 
 # 小额豁免阈值 —— 金额低于此值不触发 L3 报警
-_MIN_AMOUNT_THRESHOLD = 5000.0
-# 偏离阈值 —— 默认 50%，但绝对值差也需超过最低线
-_MIN_ABS_DEVIATION = 10000.0
-# 不应检查"新增科目"的科目类别（资产负债表科目始终存在）
+_MIN_AMOUNT_THRESHOLD = 2000.0
+# 绝对值差需超过此值才报警（避免小额高百分比误报）
+_MIN_ABS_DEVIATION = 5000.0
+# 不应检查"新增科目"的科目类别（资产负债表项目始终有余额）
 _SKIP_NEW_ACCOUNT_PREFIXES = (
     "库存现金", "银行存款", "应收账款", "预付账款", "其他应收款",
     "固定资产", "累计折旧", "无形资产", "累计摊销",
@@ -264,13 +264,14 @@ _SKIP_NEW_ACCOUNT_PREFIXES = (
 )
 
 
-def _should_skip_account(account_name: str, amount: float) -> bool:
-    """判断是否应跳过该科目的 L3 检查"""
-    if amount < _MIN_AMOUNT_THRESHOLD:
-        return True
-    if account_name.startswith(_SKIP_NEW_ACCOUNT_PREFIXES):
-        return True
-    return False
+def _skip_by_amount(amount: float) -> bool:
+    """金额太小，不参与 L3 检查"""
+    return amount < _MIN_AMOUNT_THRESHOLD
+
+
+def _skip_new_account_check(account_name: str) -> bool:
+    """资产负债表科目跳过'新增科目'检查（它们始终存在）"""
+    return account_name.startswith(_SKIP_NEW_ACCOUNT_PREFIXES)
 
 
 def aggregate_by_account_multi_period(periods: list[list[VoucherLine]]) -> dict[str, float]:
