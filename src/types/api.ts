@@ -30,6 +30,7 @@ export interface RunCheckParams {
   taxpayerType?: 'general_vat' | 'small_scale_vat' | 'non_vat';
   accountingStandard?: 'enterprise_standard' | 'small_business_standard' | 'business_entity_standard';
   entityType?: EntityType;
+  clientName?: string;
   clientRuleOverrides?: ClientRuleOverride[];
   options: {
     enableLlmSummary: boolean;

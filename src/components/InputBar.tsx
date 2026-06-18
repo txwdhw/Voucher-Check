@@ -242,6 +242,7 @@ export function InputBar() {
         taskId: crypto.randomUUID(),
         files,
         industry,
+        clientName: activeClient.shortName,
         taxpayerType: activeClient.taxpayerType,
         accountingStandard: activeClient.accountingStandard,
         entityType: activeClient.entityType,

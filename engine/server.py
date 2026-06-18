@@ -274,6 +274,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         "report_id": datetime.now(timezone.utc).strftime("R%Y%m%d%H%M%S"),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "industry": industry,
+        "client_name": params.get("clientName") or "",
         "taxpayer_type": taxpayer_type,
         "accounting_standard": accounting_standard,
         "input_files": files,
