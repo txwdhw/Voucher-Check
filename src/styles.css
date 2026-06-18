@@ -3944,3 +3944,18 @@ select,
 }
 
 .model-dropdown-custom:hover { background: var(--surface-soft); color: var(--green); }
+
+/* === AI 总结 === */
+.ai-summary-section { margin: 8px 0; }
+.ai-summary-result {
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafdfc;
+  padding: 10px 12px;
+}
+.ai-summary-content p {
+  margin: 4px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}

@@ -92,7 +92,55 @@ function CollapsiblePanelBlock({
 function VoucherReportSection() {
   const report = useChatStore((state) => state.activeReport);
   const updateFindingStatus = useChatStore((state) => state.updateFindingStatus);
+  const activeModelId = useChatStore((state) => state.activeModelId);
   const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
+
+  async function generateAiSummary() {
+    if (!report?.findings.length) return;
+    setAiSummaryLoading(true);
+    setAiSummary('');
+    try {
+      const findingsText = report.findings
+        .map((f, i) =>
+          `${i + 1}. [${f.severity}] ${f.title || f.rule_name}：${f.evidence.join('；')}（建议：${f.recommendation || '无'}）`
+        )
+        .join('\n');
+      const prompt = `以下是一份凭证检查报告的所有问题清单，请帮我做归纳分析：
+
+${findingsText}
+
+请严格基于以上数据回答（不要编造任何未提及的内容）：
+1. 这些问题之间是否存在关联，或者说共同指向了哪个业务环节的问题？
+2. 哪些问题是最需要优先处理的（请排序并说明理由）？
+3. 有没有哪些问题是重复的、可以统一处理的？
+4. 整体来看，这份账目最大的风险点在哪里？
+5. 用不超过100字给老板一个一句话总结。
+
+请在回答末尾注明「⚠ 以上分析由 AI 生成，请以人工复核为准。」`;
+
+      const result = await window.voucherAI.askModel({
+        modelId: activeModelId,
+        taskType: 'audit-review',
+        prompt,
+        history: [],
+        context: {},
+      });
+      const raw = result.answer || 'AI 未返回有效结果。';
+      // 去除思考标记
+      const clean = raw
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/```thinking[\s\S]*?```/gi, '')
+        .trim();
+      setAiSummary(clean || raw);
+    } catch (err) {
+      setAiSummary(`生成失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAiSummaryLoading(false);
+    }
+  }
+
   if (!report) {
     return null;
   }
@@ -119,6 +167,28 @@ function VoucherReportSection() {
           </div>
         ))}
       </div>
+
+      {report.findings.length > 0 ? (
+        <div className="ai-summary-section">
+          <button
+            type="button"
+            className="finding-action-button"
+            disabled={aiSummaryLoading}
+            onClick={() => void generateAiSummary()}
+          >
+            {aiSummaryLoading ? '🤖 AI 分析中…' : '🤖 AI 总结分析'}
+          </button>
+          {aiSummary ? (
+            <div className="ai-summary-result">
+              <div className="ai-summary-content">
+                {aiSummary.split('\n').map((line, i) => (
+                  <p key={i}>{line}</p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {report.markdown_report ? (
         <div className="report-preview-toggle">
