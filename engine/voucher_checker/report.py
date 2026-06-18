@@ -186,37 +186,103 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
                 lines.append(f"- {msg}")
         lines.append("")
 
-    # 问题详情
+    # ===== 问题一览表（含改进建议）=====
     if findings:
-        lines.append("## 发现的具体问题")
+        lines.append("## 问题一览表")
+        lines.append("")
+        lines.append("| 序号 | 凭证号 | 日期 | 科目 | 问题 | 严重 | 改进建议 |")
+        lines.append("|---|---|---|---|---|---|---|")
+        for i, f in enumerate(findings, 1):
+            voucher = _esc(f.get("voucher_no", "-"))
+            date = _esc(f.get("voucher_date", "-"))
+            account = _esc(f.get("account_name", "-"))
+            title = _esc((f.get("title") or f.get("rule_name", ""))[:25])
+            sev = {"HIGH": "🔴高", "MEDIUM": "🟡中", "LOW": "🟢低", "INFO": "提示"}.get(f.get("severity", ""), "")
+            rec = _esc((f.get("recommendation", ""))[:30])
+            lines.append(f"| {i} | {voucher} | {date} | {account} | {title} | {sev} | {rec} |")
+        lines.append("")
+
+        # ===== 按凭证汇总 =====
+        voucher_findings: dict[str, list[dict]] = {}
+        for f in findings:
+            vno = f.get("voucher_no", "其他")
+            if vno not in voucher_findings:
+                voucher_findings[vno] = []
+            voucher_findings[vno].append(f)
+
+        if len(voucher_findings) > 1:
+            lines.append("## 按凭证汇总")
+            lines.append("")
+            for vno, vfs in sorted(voucher_findings.items(), key=lambda x: x[0] or ""):
+                high_c = sum(1 for f in vfs if f.get("severity") == "HIGH")
+                med_c = sum(1 for f in vfs if f.get("severity") == "MEDIUM")
+                total = len(vfs)
+                parts = []
+                if high_c:
+                    parts.append(f"🔴{high_c}")
+                if med_c:
+                    parts.append(f"🟡{med_c}")
+                flag = " ".join(parts) if parts else "—"
+                lines.append(f"- 凭证 **{vno}**：{total} 个问题（{flag}）")
+            lines.append("")
+
+        # ===== 分科目统计 =====
+        account_counts: dict[str, int] = {}
+        for f in findings:
+            aname = f.get("account_name", "未知科目")
+            account_counts[aname] = account_counts.get(aname, 0) + 1
+        top_accounts = sorted(account_counts.items(), key=lambda x: -x[1])[:8]
+        lines.append("## 问题最多的科目")
+        lines.append("")
+        for aname, cnt in top_accounts:
+            lines.append(f"- {aname}：{cnt} 条")
+        lines.append("")
+
+        # ===== 逐条明细 =====
+        lines.append("## 逐条明细")
         lines.append("")
         for i, f in enumerate(findings, 1):
             severity_label = {"HIGH": "🔴 需处理", "MEDIUM": "🟡 要留意", "LOW": "🟢 小提示", "INFO": "ℹ️ 供参考"}.get(f.get("severity", ""), "")
             lines.append(f"### {i}. {severity_label} —— {f.get('title') or f.get('rule_name', '')}")
             lines.append("")
             if f.get("voucher_no"):
-                lines.append(f"涉及的凭证：{f.get('voucher_no')}（日期 {f.get('voucher_date', '')}）")
+                lines.append(f"凭证：{f.get('voucher_no')}（{f.get('voucher_date', '')}）")
             if f.get("account_name"):
-                lines.append(f"涉及的科目：{f.get('account_name')}")
+                lines.append(f"科目：{f.get('account_name')}")
             if f.get("amount"):
-                lines.append(f"涉及的金额：{f.get('amount'):,.2f} 元")
+                lines.append(f"金额：{f.get('amount'):,.2f} 元")
             lines.append("")
-
-            # 用大白话解释
             evidence_list = f.get("evidence") or []
             if evidence_list:
                 lines.append("**为什么会有这个问题：**")
                 for ev in evidence_list:
                     lines.append(f"- {ev}")
                 lines.append("")
-
             recommendation = f.get("recommendation", "")
             if recommendation:
-                lines.append(f"**建议怎么处理：**{recommendation}")
+                lines.append(f"**怎么处理：**{recommendation}")
                 lines.append("")
 
+    # ===== 集中改进清单 =====
+    if findings:
+        seen_recs: set[str] = set()
+        unique_recs: list[str] = []
+        for f in findings:
+            rec = f.get("recommendation", "").strip()
+            if rec and rec not in seen_recs:
+                seen_recs.add(rec)
+                unique_recs.append(rec)
+        if unique_recs:
+            lines.append("## 改进清单")
+            lines.append("")
+            lines.append("以下是需要做的事，按优先级排列：")
+            lines.append("")
+            for idx, rec in enumerate(unique_recs, 1):
+                lines.append(f"{idx}. {rec}")
+            lines.append("")
+
     # 下一步
-    lines.append("## 接下来怎么处理")
+    lines.append("## 处理建议")
     lines.append("")
     if high:
         lines.append(f"1. 先把 {high} 个标红的问题处理掉，这些可能会影响报税或财务报表。")
@@ -224,7 +290,7 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
         lines.append(f"2. 然后再看 {medium} 个标黄的问题，这些虽然不紧急但建议搞清楚原因。")
     if low:
         lines.append(f"3. 最后有时间的话可以扫一眼 {low} 个小提示。")
-    if not findings:
+    if not findings and not import_errors:
         lines.append("当前没发现问题，如果有历史数据的话可以做一下前后对比，会更放心。")
     lines.append("")
 
@@ -364,6 +430,11 @@ def infer_layer_from_rule_id(rule_id: str) -> str:
     if rule_id.startswith(("L3", "F-L3")):
         return "L3"
     return ""
+
+
+def _esc(value: Any) -> str:
+    """安全转义 Markdown 表格单元格内容"""
+    return str(value).replace("|", "/").replace("\n", " ")
 
 
 def escape_table_text(value: Any) -> str:

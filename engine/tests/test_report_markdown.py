@@ -46,9 +46,9 @@ def test_generate_markdown_report_renders_summary_and_findings() -> None:
     assert "# 凭证检查报告" in markdown
     assert "整体评分：83 分" in markdown
     assert "复核该凭证是否漏录分录。" in markdown
-    # 大白话报告使用新格式，不再包含旧版表格和章节标题
-    assert "为什么会有这个问题" in markdown
-    assert "建议怎么处理" in markdown
+    assert "问题一览表" in markdown
+    assert "逐条明细" in markdown
+    assert "改进清单" in markdown
 
 
 def test_generate_markdown_report_handles_clean_report() -> None:
@@ -66,3 +66,4 @@ def test_generate_markdown_report_handles_clean_report() -> None:
     )
 
     assert "没发现什么问题" in markdown
+    assert "处理建议" in markdown
