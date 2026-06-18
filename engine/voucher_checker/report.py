@@ -161,6 +161,15 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
         lines.append(f"这次检查共发现{'、'.join(parts)}。")
     lines.append("")
 
+    # AI 摘要（模板化）
+    ai_summary = report.get("ai_summary", "")
+    if isinstance(ai_summary, dict) and ai_summary.get("conclusion"):
+        lines.append(f"> {ai_summary['conclusion']}")
+    elif isinstance(ai_summary, str) and ai_summary.strip():
+        lines.append(f"> {ai_summary.strip()}")
+    if ai_summary:
+        lines.append("")
+
     # 文件信息
     if input_files:
         names = [f.get("name", "") for f in input_files if f.get("name")]

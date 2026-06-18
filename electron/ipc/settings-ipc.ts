@@ -155,7 +155,10 @@ export async function getRuntimeModelConfig(modelId: string, taskType: RuntimeMo
     throw new Error('Auto 路由没有解析到可调用模型，请检查 DeepSeek V4 Flash/Pro 配置。');
   }
   if (!model.encryptedApiKey) {
-    throw new Error(`${model.provider} 尚未配置 API Key。请先在设置中保存 Key。`);
+    throw new Error(
+      `${model.provider} 尚未配置 API Key。请在设置 → 模型配置中添加 Key 后重试。` +
+      (model.id === 'ollama' ? ' 本地模型需先启动 Ollama 服务（ollama serve）。' : '')
+    );
   }
 
   return {
