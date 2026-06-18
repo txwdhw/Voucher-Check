@@ -131,11 +131,8 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
     else:
         opinion = "问题比较多，可能需要仔细检查一遍。"
 
-    industry_cn = format_industry(report.get('industry', ''))
-    client_name = report.get('client_name', '') or report.get('input_files', [{}])[0].get('name', '')
-    title = f"{client_name} · 凭证检查报告" if client_name else f"{industry_cn}行业 · 凭证检查报告"
     lines = [
-        f"# {title}",
+        "# 凭证检查报告",
         "",
         f"检查时间：{report.get('created_at', '')[:10]}",
         f"整体评分：{score} 分（满分 100）",
