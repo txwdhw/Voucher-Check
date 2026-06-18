@@ -111,7 +111,11 @@ def check_historical_continuity(
         if history_total == 0 and current_total == 0:
             continue
 
-        # 本期有而上期没有
+        # 小额跳过
+        if _should_skip_account(account, current_total):
+            continue
+
+        # 本期有而上期没有 —— 排除资产负债表科目
         if history_total == 0 and current_total > 0:
             findings.append(
                 build_finding(
@@ -120,11 +124,11 @@ def check_historical_continuity(
                     rule_name="历史连续性中断",
                     title=f"科目 {account} 本期首次出现",
                     layer="L3",
-                    severity="HIGH",
+                    severity="MEDIUM",  # 降级：新科目不一定是问题
                     account_name=account,
                     amount=current_total,
                     evidence=[
-                        f"科目 {account} 本期发生额 {current_total:,.2f}，上期未出现该科目。",
+                        f"科目 {account} 本期发生净额 {current_total:,.2f}，上期未出现该科目。",
                     ],
                     calculation="历史连续性检查：本期存在但上期不存在的科目。",
                     recommendation="复核该科目本期首次出现的合理性。如为新业务，应在客户基础信息中记录变更时间。",
@@ -134,10 +138,11 @@ def check_historical_continuity(
             )
             continue
 
-        # 金额突变
+        # 金额突变 —— 同时满足百分比和绝对值两个条件
         if history_total > 0:
             deviation = abs(current_total - history_total) / history_total
-            if deviation > threshold:
+            abs_diff = abs(current_total - history_total)
+            if deviation > threshold and abs_diff > _MIN_ABS_DEVIATION:
                 findings.append(
                     build_finding(
                         finding_id=f"F-L3-002-DEV-{index:03d}",
@@ -145,14 +150,13 @@ def check_historical_continuity(
                         rule_name="历史连续性中断",
                         title=f"科目 {account} 金额较上期偏离 {deviation:.0%}",
                         layer="L3",
-                        severity="MEDIUM",
+                        severity="LOW",  # 降级：月度波动很常见
                         account_name=account,
                         amount=current_total,
                         evidence=[
-                            f"科目 {account} 本期发生额 {current_total:,.2f}，上期 {history_total:,.2f}。",
-                            f"偏差 = ({current_total:,.2f} - {history_total:,.2f}) / {history_total:,.2f} = {deviation:.2%}",
+                            f"科目 {account} 本期发生净额 {current_total:,.2f}，上期 {history_total:,.2f}（差额 {abs_diff:,.2f}）。",
                         ],
-                        calculation=f"金额偏差 {deviation:.2%} 超过阈值 {threshold:.0%}。",
+                        calculation=f"偏差率 {deviation:.1%}，绝对值差额 {abs_diff:,.2f} 超过 {_MIN_ABS_DEVIATION:,.0f}。",
                         recommendation="复核本期业务是否发生重大变化。考虑季节性因素、合同变更或大额一次性业务。",
                         requires_human_review=True,
                         source_refs_list=source_refs([ln for ln in lines if ln.account_name == account][:10]),
@@ -195,8 +199,13 @@ def check_amount_spike(
         if avg == 0:
             continue
 
+        # 小额豁免 + 资产负债表科目跳过
+        if _should_skip_account(account, current_total):
+            continue
+
         deviation = abs(current_total - avg) / avg
-        if deviation <= threshold:
+        abs_diff = abs(current_total - avg)
+        if deviation <= threshold or abs_diff < _MIN_ABS_DEVIATION:
             continue
 
         # 季节性豁免
@@ -211,7 +220,7 @@ def check_amount_spike(
                 rule_name="金额突变",
                 title=f"科目 {account} 本期较历史均值偏离 {deviation:.0%}",
                 layer="L3",
-                severity="MEDIUM",
+                severity="LOW",  # 降级：单月波动不一定是问题
                 account_name=account,
                 amount=current_total,
                 evidence=[
@@ -229,11 +238,39 @@ def check_amount_spike(
 
 
 def aggregate_by_account(lines: list[VoucherLine]) -> dict[str, float]:
-    """按科目名聚合本期发生额（借方+贷方绝对值）"""
+    """按科目名聚合本期发生额（借贷净额绝对值）。
+
+    使用净额 |借方 - 贷方| 而非总额 |借方| + |贷方|，
+    避免中转科目（如银行存款）因正常流水波动被误报。
+    """
     totals: dict[str, float] = defaultdict(float)
     for line in lines:
-        totals[line.account_name] += abs(line.debit_amount) + abs(line.credit_amount)
-    return dict(totals)
+        totals[line.account_name] += line.debit_amount - line.credit_amount
+    # 取绝对值作为"活跃程度"
+    return {k: abs(v) for k, v in totals.items()}
+
+
+# 小额豁免阈值 —— 金额低于此值不触发 L3 报警
+_MIN_AMOUNT_THRESHOLD = 5000.0
+# 偏离阈值 —— 默认 50%，但绝对值差也需超过最低线
+_MIN_ABS_DEVIATION = 10000.0
+# 不应检查"新增科目"的科目类别（资产负债表科目始终存在）
+_SKIP_NEW_ACCOUNT_PREFIXES = (
+    "库存现金", "银行存款", "应收账款", "预付账款", "其他应收款",
+    "固定资产", "累计折旧", "无形资产", "累计摊销",
+    "应付账款", "预收账款", "应付职工薪酬", "应交税费",
+    "实收资本", "资本公积", "盈余公积", "本年利润", "利润分配",
+    "原材料", "库存商品", "生产成本", "制造费用",
+)
+
+
+def _should_skip_account(account_name: str, amount: float) -> bool:
+    """判断是否应跳过该科目的 L3 检查"""
+    if amount < _MIN_AMOUNT_THRESHOLD:
+        return True
+    if account_name.startswith(_SKIP_NEW_ACCOUNT_PREFIXES):
+        return True
+    return False
 
 
 def aggregate_by_account_multi_period(periods: list[list[VoucherLine]]) -> dict[str, float]:
