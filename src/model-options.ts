@@ -9,11 +9,11 @@ interface ModelDisplayInfo {
 
 export const MODEL_DISPLAY: Record<string, ModelDisplayInfo> = {
   'auto':          { provider: 'Auto',   shortName: '自动',   color: '#667575', logo: 'A' },
-  'deepseek-v4-pro':   { provider: 'DeepSeek', shortName: 'V4 Pro', color: '#4F46E5', logo: 'D' },
-  'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'V4 Flash', color: '#6366F1', logo: 'D' },
-  'glm':               { provider: '智谱',    shortName: 'GLM-4',   color: '#2563EB', logo: 'G' },
-  'kimi':              { provider: '月之暗面', shortName: 'Kimi',   color: '#8B5CF6', logo: 'K' },
-  'ollama':            { provider: '本地',     shortName: 'Qwen 7B', color: '#6B7280', logo: 'O' },
+  'deepseek-v4-pro':   { provider: 'DeepSeek', shortName: 'DeepSeek V4 Pro',   color: '#4F46E5', logo: 'D' },
+  'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'DeepSeek V4 Flash', color: '#6366F1', logo: 'D' },
+  'glm':               { provider: '智谱',    shortName: '智谱 GLM-4',        color: '#2563EB', logo: 'G' },
+  'kimi':              { provider: '月之暗面', shortName: 'Moonshot Kimi',    color: '#8B5CF6', logo: 'K' },
+  'ollama':            { provider: '本地',     shortName: '本地 Qwen 7B',     color: '#6B7280', logo: 'O' },
 };
 
 export const builtInModels: ModelConfig[] = [
