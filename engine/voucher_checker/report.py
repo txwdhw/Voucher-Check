@@ -131,8 +131,9 @@ def generate_markdown_report(report: dict[str, Any]) -> str:
     else:
         opinion = "问题比较多，可能需要仔细检查一遍。"
 
+    industry_cn = format_industry(report.get('industry', ''))
     lines = [
-        f"# {report.get('industry', '')}行业 · 凭证检查报告",
+        f"# {industry_cn}行业 · 凭证检查报告",
         "",
         f"检查时间：{report.get('created_at', '')[:10]}",
         f"整体评分：{score} 分（满分 100）",
@@ -375,6 +376,17 @@ def format_taxpayer_type(value: Any) -> str:
         "general_vat": "一般纳税人",
         "small_scale_vat": "小规模纳税人",
         "non_vat": "非增值税纳税主体",
+    }
+    return labels.get(str(value), str(value))
+
+
+def format_industry(value: Any) -> str:
+    labels = {
+        "manufacturing": "制造业",
+        "retail": "零售业",
+        "service": "服务业",
+        "construction": "建筑业",
+        "technology": "科技公司",
     }
     return labels.get(str(value), str(value))
 
