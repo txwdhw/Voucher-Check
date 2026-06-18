@@ -684,12 +684,7 @@ function ModelPicker({
     <div className="model-row" ref={rowRef}>
       <span className="model-row-label">模型</span>
       <button type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
-        <span className="model-picker-logo" style={{ background: info?.color ?? '#667575' }}>
-          {info?.logo ?? '?'}
-        </span>
-        <span className="model-picker-name">
-          {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
-        </span>
+        {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
         <span className="model-picker-arrow">{open ? '▴' : '▾'}</span>
       </button>
 
@@ -704,10 +699,7 @@ function ModelPicker({
                 className={`model-dropdown-item ${model.id === activeModelId ? 'active' : ''}`}
                 onClick={() => { onSelect(model.id); setOpen(false); }}
               >
-                <span className="model-picker-logo" style={{ background: m?.color ?? '#667575' }}>
-                  {m?.logo ?? '?'}
-                </span>
-                <span>{model.id === 'auto' ? 'Auto · 自动选择' : m?.shortName ?? model.model}</span>
+                {model.id === 'auto' ? 'Auto · 自动选择' : m?.shortName ?? model.model}
               </button>
             );
           })}
@@ -717,10 +709,7 @@ function ModelPicker({
             className="model-dropdown-custom"
             onClick={() => { onOpenSettings(); setOpen(false); }}
           >
-            <span className="model-picker-logo" style={{ background: 'transparent', border: '1px dashed var(--line-strong)', color: 'var(--muted)' }}>
-              +
-            </span>
-            <span>自定义模型…</span>
+            + 自定义模型…
           </button>
         </div>
       ) : null}
