@@ -4,6 +4,10 @@ import type { CheckReport } from '../types/api';
 
 type BatchStatus = 'idle' | 'running' | 'done';
 
+// 模块级变量：批量结果在关闭设置面板后依然保留
+let savedBatchResults: ClientCheckResult[] = [];
+let savedBatchStatus: BatchStatus = 'idle';
+
 interface ClientCheckResult {
   clientName: string;
   clientId: string;
@@ -23,9 +27,17 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
   const setActiveClient = useChatStore((state) => state.setActiveClient);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [batchStatus, setBatchStatus] = useState<BatchStatus>('idle');
-  const [results, setResults] = useState<ClientCheckResult[]>([]);
+  const [batchStatus, setBatchStatus] = useState<BatchStatus>(savedBatchStatus);
+  const [results, setResults] = useState<ClientCheckResult[]>(savedBatchResults);
   const [currentIndex, setCurrentIndex] = useState(-1);
+
+  // 状态变更时同步到模块变量，防止组件卸载后丢失
+  function persistResults(nextResults: ClientCheckResult[], nextStatus: BatchStatus) {
+    savedBatchResults = nextResults;
+    savedBatchStatus = nextStatus;
+    setResults(nextResults);
+    setBatchStatus(nextStatus);
+  }
 
   // 只显示已选择月份的客户
   const readyClients = clients.filter((c) => {
@@ -69,13 +81,13 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
       low: 0,
       info: 0,
     }));
-    setResults(batchResults);
+    persistResults(batchResults, 'running');
 
     for (let i = 0; i < clientList.length; i++) {
       const client = clientList[i];
       setCurrentIndex(i);
       batchResults[i].status = 'running';
-      setResults([...batchResults]);
+      persistResults([...batchResults], 'running');
 
       try {
         const data = workspaceData[client.id];
@@ -115,11 +127,11 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
           error: err instanceof Error ? err.message : String(err),
         };
       }
-      setResults([...batchResults]);
+      persistResults([...batchResults], batchStatus);
     }
 
     setCurrentIndex(-1);
-    setBatchStatus('done');
+    persistResults([...batchResults], 'done');
   }
 
   const totalScore = results.reduce((sum, r) => sum + r.score, 0);
