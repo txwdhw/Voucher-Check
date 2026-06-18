@@ -20,6 +20,7 @@ export function BatchRunner() {
   const clients = useChatStore((state) => state.clients);
   const workspaceData = useChatStore((state) => state.workspaceData);
   const workspaceRoot = useChatStore((state) => state.workspaceRoot);
+  const setActiveClient = useChatStore((state) => state.setActiveClient);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState<BatchStatus>('idle');
@@ -186,33 +187,41 @@ export function BatchRunner() {
 
           {batchStatus === 'done' ? (
             <section className="batch-summary">
-              <h3>检查完成</h3>
+              <h3>检查完成 · 共 {results.length} 套，平均 {avgScore} 分</h3>
               <div className="batch-summary-stats">
-                <span>共 {results.length} 套</span>
-                <span>平均 {avgScore} 分</span>
-                {totalHigh > 0 ? <span className="text-red">高风险 {totalHigh}</span> : null}
-                {totalMedium > 0 ? <span className="text-amber">中风险 {totalMedium}</span> : null}
+                {totalHigh > 0 ? <span className="text-red">🔴 高风险 {totalHigh} 条</span> : null}
+                {totalMedium > 0 ? <span className="text-amber">🟡 中风险 {totalMedium} 条</span> : null}
+                <span className="batch-summary-hint">点击客户行可跳转到该客户的检查结果</span>
               </div>
               <table className="batch-result-table">
                 <thead>
                   <tr>
                     <th>客户</th>
                     <th>评分</th>
-                    <th>高</th>
-                    <th>中</th>
-                    <th>低</th>
+                    <th>🔴高</th>
+                    <th>🟡中</th>
+                    <th>🟢低</th>
                     <th>状态</th>
                   </tr>
                 </thead>
                 <tbody>
                   {results.map((r) => (
-                    <tr key={r.clientId}>
+                    <tr
+                      key={r.clientId}
+                      className={r.status === 'done' ? 'clickable' : ''}
+                      onClick={() => {
+                        if (r.status === 'done') {
+                          setActiveClient(r.clientId);
+                        }
+                      }}
+                      title={r.status === 'done' ? `点击跳转到 ${r.clientName} 的检查结果` : ''}
+                    >
                       <td>{r.clientName}</td>
                       <td className={r.score >= 80 ? 'text-green' : r.score >= 60 ? 'text-amber' : 'text-red'}>{r.score}</td>
-                      <td>{r.high}</td>
-                      <td>{r.medium}</td>
+                      <td className={r.high > 0 ? 'text-red' : ''}>{r.high}</td>
+                      <td className={r.medium > 0 ? 'text-amber' : ''}>{r.medium}</td>
                       <td>{r.low}</td>
-                      <td>{r.status === 'failed' ? r.error?.slice(0, 30) : r.status === 'done' ? '✓' : '—'}</td>
+                      <td>{r.status === 'failed' ? r.error?.slice(0, 20) : r.status === 'done' ? '✓ 点击查看' : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

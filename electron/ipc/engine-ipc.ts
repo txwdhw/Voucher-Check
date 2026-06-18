@@ -22,4 +22,8 @@ export function registerEngineIpc(ipcMain: IpcMain, engineManager: EngineManager
   ipcMain.handle('engine:rule-list', async (_event, params: Record<string, unknown>): Promise<unknown> => {
     return engineManager.ruleList();
   });
+
+  ipcMain.handle('engine:generate-report-markdown', async (_event, params: Record<string, unknown>): Promise<{ markdown_report: string }> => {
+    return engineManager.generateReportMarkdown(params);
+  });
 }

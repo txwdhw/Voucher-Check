@@ -102,6 +102,8 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
         elif method == "voucher.check.combined":
             task_id = params.get("taskId") or params.get("task_id") or "task-python"
             result = run_check_combined(task_id, params)
+        elif method == "voucher.report.markdown":
+            result = {"markdown_report": generate_markdown_report(params.get("report") or {})}
         elif method == "voucher.import.preview":
             result = preview_import(params)
         elif method == "exemption.list":
@@ -292,7 +294,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
     report_dict["score_breakdown"] = score_payload
     report_dict["enhanced_report"] = enhanced_report
     report_dict["metadata"] = {**(enhanced_report.get("metadata") or {}), "v3": True}
-    report_dict["markdown_report"] = generate_markdown_report(report_dict)
+    # markdown 报告不在检查时生成，由前端显式调用 report.generate 时再生成
     return report_dict
 
 

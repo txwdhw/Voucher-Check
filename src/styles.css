@@ -3761,3 +3761,7 @@ select,
   font-size: 11px;
   margin: 6px 0 0;
 }
+
+.batch-result-table tbody tr.clickable { cursor: pointer; }
+.batch-result-table tbody tr.clickable:hover { background: var(--green-soft); }
+.batch-summary-hint { font-size: 11px; color: var(--muted); margin-left: auto; }

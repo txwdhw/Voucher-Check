@@ -338,7 +338,7 @@ export function InputBar() {
       return;
     }
 
-    // 调用引擎重新生成 markdown 报告（使用已缓存的报告数据）
+    // 调用引擎生成大白话报告
     const report = activeReport;
     const folder =
       activeFolder ??
@@ -348,24 +348,28 @@ export function InputBar() {
         period: activeClient.period,
       }));
     setActiveWorkspaceFolder(folder);
-    const reportPath = await window.voucherAI.saveWorkspaceReport({
-      periodPath: folder.periodPath,
+    const { markdown_report } = await window.voucherAI.generateReportMarkdown({
       report,
     });
-    if (report.markdown_report?.trim()) {
+    if (markdown_report?.trim()) {
+      const reportWithMarkdown = { ...report, markdown_report };
+      const reportPath = await window.voucherAI.saveWorkspaceReport({
+        periodPath: folder.periodPath,
+        report: reportWithMarkdown,
+      });
       addArtifact({
         scopeId: activeClient.id,
         type: 'markdown',
         title: `${activeClient.name} ${activeClient.period} 检查报告`,
-        content: report.markdown_report,
+        content: markdown_report,
         sourcePrompt: '生成检查报告',
       });
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `报告已生成：${reportPath}`,
+      });
     }
-    addMessage({
-      id: crypto.randomUUID(),
-      role: 'assistant',
-      content: `报告已生成：${reportPath}`,
-    });
   }
 
   async function previewSelectedFiles(

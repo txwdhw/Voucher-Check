@@ -286,6 +286,9 @@ export function installMockApi() {
     async ruleList(): Promise<RuleListResult> {
       return { rules: [], version: 'mock', last_loaded_at: new Date().toISOString(), config_version: 'mock' };
     },
+    async generateReportMarkdown(_params: Record<string, unknown>): Promise<{ markdown_report: string }> {
+      return { markdown_report: '# 凭证检查报告\n\nMock 模式，报告内容为空。' };
+    },
     async ruleReload(_params: { operator: string; reason: string }): Promise<RuleReloadResult> {
       return { version: 'mock', last_loaded_at: new Date().toISOString() };
     },

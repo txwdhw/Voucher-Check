@@ -19,25 +19,7 @@ export function ReportPanel() {
   const [isVoucherReportOpen, setIsVoucherReportOpen] = useState(true);
   const scopeId = activeClientId ?? activeGeneralConversationId ?? 'unscoped';
   const artifacts = useArtifactStore((state) => state.artifacts.filter((artifact) => artifact.scopeId === scopeId));
-  const displayArtifacts = useMemo(() => {
-    if (!report?.markdown_report?.trim()) {
-      return artifacts;
-    }
-    const reportAlreadyRegistered = artifacts.some((artifact) => artifact.content === report.markdown_report);
-    if (reportAlreadyRegistered) {
-      return artifacts;
-    }
-    const reportArtifact: GeneratedArtifact = {
-      id: `report-${report.report_id}`,
-      scopeId,
-      type: 'markdown',
-      title: `检查报告-${formatArtifactTimestamp(report.created_at)}.md`,
-      content: report.markdown_report,
-      sourcePrompt: '凭证分析',
-      createdAt: report.created_at
-    };
-    return [reportArtifact, ...artifacts];
-  }, [artifacts, report, scopeId]);
+  const displayArtifacts = artifacts;
 
   if (!report && !displayArtifacts.length) {
     return (

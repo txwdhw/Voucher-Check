@@ -135,6 +135,11 @@ export class EngineManager {
     return client.request('rule.list', this.withRuleDb({}));
   }
 
+  async generateReportMarkdown(params: Record<string, unknown>): Promise<{ markdown_report: string }> {
+    const client = await this.ensureClient();
+    return client.request('voucher.report.markdown', params);
+  }
+
   async ruleReload(params: Record<string, unknown>): Promise<unknown> {
     const client = await this.ensureClient();
     return client.request('rule.reload', this.withRuleDb(params));

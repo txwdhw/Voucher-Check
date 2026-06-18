@@ -111,6 +111,9 @@ const voucherAI = {
   ruleList(): Promise<unknown> {
     return ipcRenderer.invoke('rule:list');
   },
+  generateReportMarkdown(params: Record<string, unknown>): Promise<{ markdown_report: string }> {
+    return ipcRenderer.invoke('engine:generate-report-markdown', params);
+  },
   ruleReload(params: { operator: string; reason: string }): Promise<unknown> {
     return ipcRenderer.invoke('rule:reload', params);
   },

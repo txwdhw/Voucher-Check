@@ -50,6 +50,7 @@ interface VoucherAIContext {
   getLicenseStatus(): Promise<LicenseStatus>;
   activateLicense(key: string): Promise<LicenseStatus>;
   ruleList(): Promise<import('../src/types/api').RuleListResult>;
+  generateReportMarkdown(params: Record<string, unknown>): Promise<{ markdown_report: string }>;
   onEngineProgress(callback: (event: EngineProgress) => void): () => void;
 
   // 豁免中心
