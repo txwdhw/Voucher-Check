@@ -110,6 +110,7 @@ function CollapsiblePanelBlock({
 function VoucherReportSection() {
   const report = useChatStore((state) => state.activeReport);
   const updateFindingStatus = useChatStore((state) => state.updateFindingStatus);
+  const [showMarkdownPreview, setShowMarkdownPreview] = useState(false);
   if (!report) {
     return null;
   }
@@ -136,6 +137,25 @@ function VoucherReportSection() {
           </div>
         ))}
       </div>
+
+      {report.markdown_report ? (
+        <div className="report-preview-toggle">
+          <button
+            type="button"
+            className="finding-action-button subtle"
+            aria-expanded={showMarkdownPreview}
+            onClick={() => setShowMarkdownPreview((open) => !open)}
+          >
+            {showMarkdownPreview ? '收起报告预览' : '📄 查看通俗报告'}
+          </button>
+        </div>
+      ) : null}
+
+      {showMarkdownPreview && report.markdown_report ? (
+        <div className="markdown-report-preview">
+          <MarkdownContent content={report.markdown_report} />
+        </div>
+      ) : null}
 
       {report.import_errors.length ? (
         <div className="import-errors">
@@ -194,6 +214,7 @@ function FindingCard({
   onUpdateStatus: (findingId: string, status: FindingStatus, note?: string) => void;
 }) {
   const [isEvidenceOpen, setIsEvidenceOpen] = useState(false);
+  const [isAiExplanationOpen, setIsAiExplanationOpen] = useState(false);
   const [isWaiverOpen, setIsWaiverOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [operator, setOperator] = useState('');
@@ -298,6 +319,16 @@ function FindingCard({
         >
           {isEvidenceOpen ? '收起证据' : '查看证据'}
         </button>
+        {finding.ai_explanation ? (
+          <button
+            type="button"
+            className="finding-action-button subtle"
+            aria-expanded={isAiExplanationOpen}
+            onClick={() => setIsAiExplanationOpen((open) => !open)}
+          >
+            {isAiExplanationOpen ? '收起解释' : 'AI 解读'}
+          </button>
+        ) : null}
       </div>
       {handled && finding.handled_at ? (
         <div className="finding-handled-at">处理时间 {new Date(finding.handled_at).toLocaleString()}</div>
@@ -307,6 +338,26 @@ function FindingCard({
           {finding.evidence.map((item, index) => (
             <div key={`${finding.finding_id}-evidence-${index}`}>{item}</div>
           ))}
+        </div>
+      ) : null}
+      {isAiExplanationOpen && finding.ai_explanation ? (
+        <div className="finding-ai-explanation">
+          <div className="ai-explanation-headline">
+            <span className="ai-badge">🤖 AI 解读</span>
+            <strong>{finding.ai_explanation.headline}</strong>
+          </div>
+          <div className="ai-explanation-body">
+            <p>{finding.ai_explanation.explanation}</p>
+          </div>
+          <div className="ai-explanation-suggestion">
+            <strong>建议：</strong>
+            <span>{finding.ai_explanation.suggestion}</span>
+          </div>
+          {finding.ai_explanation.ai_generated ? (
+            <small className="ai-disclaimer">⚠ 此解释由 AI 生成，请以人工复核为准</small>
+          ) : (
+            <small className="ai-disclaimer template-based">此解释由规则模板生成，未涉及 AI 自由创作</small>
+          )}
         </div>
       ) : null}
       {isWaiverOpen ? (
@@ -403,4 +454,70 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
 
 function artifactTypeLabel(type: GeneratedArtifact['type']) {
   return type === 'html' ? 'HTML' : type === 'markdown' ? 'Markdown' : '文本';
+}
+
+/** 轻量级 Markdown 渲染器 —— 仅覆盖引擎报告用到的语法 */
+function MarkdownContent({ content }: { content: string }) {
+  const html = useMemo(() => renderMarkdownToHtml(content), [content]);
+  return <div className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function renderMarkdownToHtml(md: string): string {
+  let html = md
+    // 转义 HTML
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  // 代码块 ```...```
+  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const escaped = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<pre><code class="language-${lang || 'text'}">${escaped}</code></pre>`;
+  });
+
+  // 行内代码 `...`
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // 粗体 **...**
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+  // Headers (must be after escaping)
+  html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+
+  // 无序列表
+  html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
+  html = html.replace(/((?:<li>.*<\/li>\n?)+)/g, '<ul>$1</ul>');
+
+  // 有序列表
+  html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+  // merge consecutive <li> blocks not already wrapped
+  html = html.replace(/((?:<li>.*<\/li>\n?)+)/g, (match) => {
+    if (match.includes('<ul>')) return match;
+    return `<ol>${match}</ol>`;
+  });
+
+  // 段落：连续非空非标签行
+  const lines = html.split('\n');
+  const result: string[] = [];
+  let inList = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (inList) { inList = false; }
+      result.push('');
+      continue;
+    }
+    // skip already-wrapped block elements
+    if (/^<(h[1-4]|ul|ol|pre|table|li|\/)/.test(trimmed)) {
+      result.push(trimmed);
+      continue;
+    }
+    result.push(`<p>${trimmed}</p>`);
+  }
+  html = result.join('\n');
+
+  return html;
 }

@@ -55,6 +55,7 @@ const voucherAI = {
   saveConversation(params: SaveConversationParams): Promise<SaveConversationResult> {
     return ipcRenderer.invoke('files:save-conversation', params);
   },
+  // ===== 引擎 =====
   runCheck(params: RunCheckParams): Promise<CheckReport> {
     return ipcRenderer.invoke('engine:run-check', params);
   },
@@ -64,6 +65,15 @@ const voucherAI = {
   cancelCheck(taskId: string): Promise<{ ok: true }> {
     return ipcRenderer.invoke('engine:cancel', taskId);
   },
+  onEngineProgress(callback: (event: EngineProgress) => void): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, payload: EngineProgress) => callback(payload);
+    ipcRenderer.on('engine:progress', listener);
+    return () => ipcRenderer.removeListener('engine:progress', listener);
+  },
+  getEngineHealth(): Promise<{ ok: boolean; mode: 'bundled' | 'dev'; engine_version: string; rule_version: string }> {
+    return ipcRenderer.invoke('engine:health');
+  },
+  // ===== 设置 =====
   getSettings(): Promise<AppSettings> {
     return ipcRenderer.invoke('settings:get');
   },
@@ -73,23 +83,58 @@ const voucherAI = {
   saveMcpServerConfig(config: McpServerConfig): Promise<{ ok: true }> {
     return ipcRenderer.invoke('settings:mcp-save', config);
   },
+  // ===== LLM =====
   askModel(params: AskModelParams): Promise<AskModelResult> {
     return ipcRenderer.invoke('llm:ask', params);
   },
+  // ===== License =====
   getLicenseStatus(): Promise<LicenseStatus> {
     return ipcRenderer.invoke('license:status');
   },
   activateLicense(key: string): Promise<LicenseStatus> {
     return ipcRenderer.invoke('license:activate', key);
   },
-  ruleList(): Promise<unknown> {
-    return ipcRenderer.invoke('engine:rule-list', {});
+  // ===== 豁免中心 =====
+  exemptionList(params?: { status?: string }): Promise<unknown> {
+    return ipcRenderer.invoke('exemption:list', params || {});
   },
-  onEngineProgress(callback: (event: EngineProgress) => void): () => void {
-    const listener = (_event: Electron.IpcRendererEvent, payload: EngineProgress) => callback(payload);
-    ipcRenderer.on('engine:progress', listener);
-    return () => ipcRenderer.removeListener('engine:progress', listener);
-  }
+  exemptionAdd(params: unknown): Promise<unknown> {
+    return ipcRenderer.invoke('exemption:add', params);
+  },
+  exemptionPromote(params: { id: number }): Promise<unknown> {
+    return ipcRenderer.invoke('exemption:promote', params);
+  },
+  exemptionRevoke(params: { id: number }): Promise<unknown> {
+    return ipcRenderer.invoke('exemption:revoke', params);
+  },
+  // ===== 规则管理 =====
+  ruleList(): Promise<unknown> {
+    return ipcRenderer.invoke('rule:list');
+  },
+  ruleReload(params: { operator: string; reason: string }): Promise<unknown> {
+    return ipcRenderer.invoke('rule:reload', params);
+  },
+  ruleUpdate(params: unknown): Promise<unknown> {
+    return ipcRenderer.invoke('rule:update', params);
+  },
+  ruleChangeLog(params?: { limit?: number }): Promise<unknown> {
+    return ipcRenderer.invoke('rule:change-log', params || { limit: 100 });
+  },
+  // ===== 批量跑账套 =====
+  batchSubmit(params: unknown): Promise<unknown> {
+    return ipcRenderer.invoke('batch:submit', params);
+  },
+  batchStatus(taskId: string): Promise<unknown> {
+    return ipcRenderer.invoke('batch:status', taskId);
+  },
+  batchList(): Promise<unknown> {
+    return ipcRenderer.invoke('batch:list');
+  },
+  onBatchProgress(callback: (event: { task_id: string; task: unknown }) => void): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, payload: { task_id: string; task: unknown }) => callback(payload);
+    ipcRenderer.on('batch:progress', listener);
+    return () => ipcRenderer.removeListener('batch:progress', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('voucherAI', voucherAI);

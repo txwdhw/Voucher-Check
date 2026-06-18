@@ -1,244 +1,226 @@
-import { useEffect, useRef, useState } from 'react';
-import type { BatchAccountBook, BatchTaskSummary } from '../types/api';
+import { useState } from 'react';
+import { useChatStore } from '../stores/chat-store';
+import type { CheckReport } from '../types/api';
 
-type Stage = 'idle' | 'parsing' | 'ready' | 'running' | 'done' | 'error';
+type BatchStatus = 'idle' | 'running' | 'done';
+
+interface ClientCheckResult {
+  clientName: string;
+  clientId: string;
+  status: 'pending' | 'running' | 'done' | 'failed';
+  score: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+  error?: string;
+}
 
 export function BatchRunner() {
-  const [stage, setStage] = useState<Stage>('idle');
-  const [accountBooks, setAccountBooks] = useState<BatchAccountBook[]>([]);
-  const [task, setTask] = useState<BatchTaskSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [parseSource, setParseSource] = useState<string>('');
-  const [layerConfig, setLayerConfig] = useState<('L1' | 'L2' | 'L3')[]>(['L1', 'L2', 'L3']);
-  const [enableLlm, setEnableLlm] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const clients = useChatStore((state) => state.clients);
+  const workspaceData = useChatStore((state) => state.workspaceData);
+  const workspaceRoot = useChatStore((state) => state.workspaceRoot);
 
-  useEffect(() => {
-    const off = window.voucherAI.onBatchProgress((event) => {
-      setTask(event.task as BatchTaskSummary);
-    });
-    return off;
-  }, []);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchStatus, setBatchStatus] = useState<BatchStatus>('idle');
+  const [results, setResults] = useState<ClientCheckResult[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(-1);
 
-  const handleExcelUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-    setStage('parsing');
-    setError(null);
-    try {
-      const file = files[0];
-      setParseSource(file.name);
-      const buffer = await file.arrayBuffer();
-      const XLSX = await import('xlsx');
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, string>>(sheet, { defval: '' });
+  // 只显示已选择月份的客户
+  const readyClients = clients.filter((c) => {
+    const data = workspaceData[c.id];
+    const files = data?.files ?? [];
+    const hasVoucher = files.some((f) => f.type === 'voucher');
+    return hasVoucher && c.period !== '未选择月份';
+  });
 
-      const books: BatchAccountBook[] = rows
-        .map((row: Record<string, string>) => ({
-          name: String(row['账套名称'] ?? row['name'] ?? '').trim(),
-          industry: String(row['行业'] ?? row['industry'] ?? 'manufacturing').trim(),
-          taxpayer_type: (String(row['纳税人类型'] ?? row['taxpayer_type'] ?? 'general_vat').trim() as BatchAccountBook['taxpayer_type']),
-          voucher_path: String(row['凭证文件路径'] ?? row['voucher_path'] ?? '').trim(),
-          balance_path: String(row['余额表路径'] ?? row['balance_path'] ?? '').trim(),
-          period: String(row['期间'] ?? row['period'] ?? '').trim()
-        }))
-        .filter((b: BatchAccountBook) => b.name && b.voucher_path);
-
-      if (books.length === 0) {
-        setError('未从 Excel 中解析出账套，请检查列名（账套名称/行业/纳税人类型/凭证文件路径）');
-        setStage('idle');
-        return;
+  function toggleClient(clientId: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(clientId)) {
+        next.delete(clientId);
+      } else {
+        next.add(clientId);
       }
-      setAccountBooks(books);
-      setStage('ready');
-    } catch (err) {
-      setError(`解析失败：${(err as Error).message}`);
-      setStage('error');
-    }
-  };
+      return next;
+    });
+  }
 
-  const toggleLayer = (layer: 'L1' | 'L2' | 'L3') => {
-    setLayerConfig((prev) =>
-      prev.includes(layer) ? prev.filter((l) => l !== layer) : [...prev, layer]
-    );
-  };
-
-  const handleRun = async () => {
-    if (accountBooks.length === 0) return;
-    setStage('running');
-    setError(null);
-    try {
-      const result = await window.voucherAI.batchSubmit({
-        taskId: `batch-${Date.now()}`,
-        accountBooks,
-        options: { enableLlmSummary: enableLlm, layers: layerConfig }
-      });
-      setTask(result.task);
-      setStage('done');
-    } catch (err) {
-      setError((err as Error).message);
-      setStage('error');
+  function toggleAll() {
+    if (selected.size === readyClients.length) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(readyClients.map((c) => c.id)));
     }
-  };
+  }
+
+  async function runBatch() {
+    if (selected.size === 0) return;
+    setBatchStatus('running');
+    const clientList = readyClients.filter((c) => selected.has(c.id));
+    const batchResults: ClientCheckResult[] = clientList.map((c) => ({
+      clientName: c.name,
+      clientId: c.id,
+      status: 'pending' as const,
+      score: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0,
+    }));
+    setResults(batchResults);
+
+    for (let i = 0; i < clientList.length; i++) {
+      const client = clientList[i];
+      setCurrentIndex(i);
+      batchResults[i].status = 'running';
+      setResults([...batchResults]);
+
+      try {
+        const data = workspaceData[client.id];
+        const files = data?.files ?? [];
+        const report: CheckReport = await window.voucherAI.runCheck({
+          taskId: `batch-${client.id}-${Date.now()}`,
+          files,
+          industry: client.industry,
+          taxpayerType: client.taxpayerType,
+          accountingStandard: client.accountingStandard,
+          entityType: client.entityType,
+          clientRuleOverrides: client.ruleOverrides ?? [],
+          options: { enableLlmSummary: false, layers: ['L1', 'L2', 'L3'] },
+        });
+        batchResults[i] = {
+          ...batchResults[i],
+          status: 'done',
+          score: report.score,
+          high: report.issues_by_severity.HIGH ?? 0,
+          medium: report.issues_by_severity.MEDIUM ?? 0,
+          low: report.issues_by_severity.LOW ?? 0,
+          info: report.issues_by_severity.INFO ?? 0,
+        };
+      } catch (err) {
+        batchResults[i] = {
+          ...batchResults[i],
+          status: 'failed',
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+      setResults([...batchResults]);
+    }
+
+    setCurrentIndex(-1);
+    setBatchStatus('done');
+  }
+
+  const totalScore = results.reduce((sum, r) => sum + r.score, 0);
+  const avgScore = results.length > 0 ? Math.round(totalScore / results.length) : 0;
+  const totalHigh = results.reduce((sum, r) => sum + r.high, 0);
+  const totalMedium = results.reduce((sum, r) => sum + r.medium, 0);
+  const doneCount = results.filter((r) => r.status === 'done').length;
 
   return (
     <div className="batch-runner">
       <header className="batch-header">
         <h2>批量跑账套</h2>
-        <p className="batch-subtitle">上传 Excel 账套清单，后台串行检查，结果聚合成总览报告</p>
+        <p className="batch-subtitle">勾选已配置好月份文件的客户，一键顺序检查</p>
       </header>
 
-      {error && <div className="error-banner">{error}</div>}
-
-      <section className="batch-upload-area">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          onChange={handleExcelUpload}
-          style={{ display: 'none' }}
-          data-testid="batch-file-input"
-        />
-        <button className="primary-button" onClick={() => fileInputRef.current?.click()}>
-          上传账套清单（Excel/CSV）
-        </button>
-        {parseSource && <span className="parse-source">已加载：{parseSource}</span>}
-      </section>
-
-      {stage === 'ready' || stage === 'running' || stage === 'done' ? (
+      {readyClients.length === 0 ? (
+        <div className="batch-empty">
+          <p>没有可批量检查的客户。请先在客户卡片上「选择月份」并上传凭证文件。</p>
+        </div>
+      ) : (
         <>
-          <section className="batch-options">
-            <div className="layer-toggles">
-              <span>启用层级：</span>
-              {(['L1', 'L2', 'L3'] as const).map((l) => (
-                <label key={l} className="layer-toggle">
-                  <input
-                    type="checkbox"
-                    checked={layerConfig.includes(l)}
-                    onChange={() => toggleLayer(l)}
-                  />{l}
-                </label>
-              ))}
-            </div>
-            <label>
-              <input type="checkbox" checked={enableLlm} onChange={(e) => setEnableLlm(e.target.checked)} />
-              启用 AI 总结
-            </label>
+          <div className="batch-toolbar">
+            <button className="secondary-button" onClick={toggleAll}>
+              {selected.size === readyClients.length ? '取消全选' : '全选'}
+            </button>
+            <span className="batch-count">已选 {selected.size} / {readyClients.length} 个客户</span>
             <button
               className="primary-button"
-              onClick={handleRun}
-              disabled={stage === 'running' || layerConfig.length === 0}
+              disabled={selected.size === 0 || batchStatus === 'running'}
+              onClick={runBatch}
             >
-              {stage === 'running' ? '执行中…' : `开始批量（${accountBooks.length} 套）`}
+              {batchStatus === 'running'
+                ? `正在检查 ${currentIndex + 1}/${results.length}…`
+                : `开始批量检查（${selected.size} 套）`}
             </button>
-          </section>
+          </div>
 
-          <AccountBookList books={accountBooks} />
+          <div className="batch-client-list">
+            {readyClients.map((client) => {
+              const checked = selected.has(client.id);
+              const result = results.find((r) => r.clientId === client.id);
+              return (
+                <label
+                  key={client.id}
+                  className={`batch-client-row ${checked ? 'checked' : ''} ${result?.status === 'running' ? 'running' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={batchStatus === 'running'}
+                    onChange={() => toggleClient(client.id)}
+                  />
+                  <span className="batch-client-name">{client.name}</span>
+                  <span className="batch-client-meta">
+                    {client.industry === 'manufacturing' ? '制造' : client.industry === 'service' ? '服务' : client.industry}
+                    {' · '}
+                    {client.taxpayerType === 'general_vat' ? '一般' : client.taxpayerType === 'small_scale_vat' ? '小规模' : '非VAT'}
+                    {' · '}
+                    {client.period}
+                  </span>
+                  {result ? (
+                    <span className={`batch-result-badge ${result.status}`}>
+                      {result.status === 'running'
+                        ? '检查中…'
+                        : result.status === 'failed'
+                          ? '失败'
+                          : `${result.score}分`}
+                    </span>
+                  ) : null}
+                </label>
+              );
+            })}
+          </div>
 
-          {task && <TaskSummaryView task={task} />}
+          {batchStatus === 'done' ? (
+            <section className="batch-summary">
+              <h3>检查完成</h3>
+              <div className="batch-summary-stats">
+                <span>共 {results.length} 套</span>
+                <span>平均 {avgScore} 分</span>
+                {totalHigh > 0 ? <span className="text-red">高风险 {totalHigh}</span> : null}
+                {totalMedium > 0 ? <span className="text-amber">中风险 {totalMedium}</span> : null}
+              </div>
+              <table className="batch-result-table">
+                <thead>
+                  <tr>
+                    <th>客户</th>
+                    <th>评分</th>
+                    <th>高</th>
+                    <th>中</th>
+                    <th>低</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.map((r) => (
+                    <tr key={r.clientId}>
+                      <td>{r.clientName}</td>
+                      <td className={r.score >= 80 ? 'text-green' : r.score >= 60 ? 'text-amber' : 'text-red'}>{r.score}</td>
+                      <td>{r.high}</td>
+                      <td>{r.medium}</td>
+                      <td>{r.low}</td>
+                      <td>{r.status === 'failed' ? r.error?.slice(0, 30) : r.status === 'done' ? '✓' : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ) : null}
         </>
-      ) : null}
-
-      {stage === 'idle' && (
-        <div className="batch-empty">
-          <h3>Excel 列名约定</h3>
-          <p>表头需包含以下列（不区分大小写，支持中英文）：</p>
-          <ul>
-            <li><code>账套名称</code> / <code>name</code>（必填）</li>
-            <li><code>行业</code> / <code>industry</code>（manufacturing / retail / service / construction / tech）</li>
-            <li><code>纳税人类型</code> / <code>taxpayer_type</code>（general_vat / small_scale_vat）</li>
-            <li><code>凭证文件路径</code> / <code>voucher_path</code>（必填，绝对路径）</li>
-            <li><code>余额表路径</code> / <code>balance_path</code>（可选）</li>
-            <li><code>期间</code> / <code>period</code>（可选，仅用于报告展示）</li>
-          </ul>
-        </div>
       )}
-    </div>
-  );
-}
-
-function AccountBookList(props: { books: BatchAccountBook[] }) {
-  return (
-    <table className="batch-books-table">
-      <thead>
-        <tr>
-          <th>账套</th>
-          <th>行业</th>
-          <th>纳税人</th>
-          <th>凭证</th>
-          <th>余额表</th>
-          <th>期间</th>
-        </tr>
-      </thead>
-      <tbody>
-        {props.books.map((b, i) => (
-          <tr key={i}>
-            <td>{b.name}</td>
-            <td>{b.industry}</td>
-            <td>{b.taxpayer_type}</td>
-            <td className="cell-path" title={b.voucher_path}>{b.voucher_path}</td>
-            <td className="cell-path" title={b.balance_path}>{b.balance_path || '—'}</td>
-            <td>{b.period || '—'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function TaskSummaryView(props: { task: BatchTaskSummary }) {
-  const { task } = props;
-  return (
-    <section className="batch-summary">
-      <h3>总览</h3>
-      <div className="summary-cards">
-        <Card label="进度" value={`${task.done + task.failed} / ${task.total}`} subValue={`${task.progress_percent}%`} />
-        <Card label="整体评分" value={String(task.overall_score)} subValue="满分 100" />
-        <Card label="HIGH" value={String(task.issues_total.HIGH || 0)} subValue="高风险" tone="danger" />
-        <Card label="MEDIUM" value={String(task.issues_total.MEDIUM || 0)} subValue="中风险" tone="warn" />
-        <Card label="LOW" value={String(task.issues_total.LOW || 0)} subValue="低风险" />
-        <Card label="失败" value={String(task.failed)} subValue={`${task.status}`} tone={task.failed > 0 ? 'danger' : 'ok'} />
-      </div>
-
-      <table className="batch-result-table">
-        <thead>
-          <tr>
-            <th>账套</th>
-            <th>状态</th>
-            <th>评分</th>
-            <th>HIGH</th>
-            <th>MEDIUM</th>
-            <th>LOW</th>
-            <th>错误</th>
-          </tr>
-        </thead>
-        <tbody>
-          {task.per_book.map((b, i) => (
-            <tr key={i}>
-              <td>{b.name}</td>
-              <td>
-                <span className={`status-pill status-${b.status}`}>{b.status}</span>
-              </td>
-              <td>{b.score.toFixed(1)}</td>
-              <td>{b.issues_total.HIGH || 0}</td>
-              <td>{b.issues_total.MEDIUM || 0}</td>
-              <td>{b.issues_total.LOW || 0}</td>
-              <td className="cell-truncate" title={b.error_message || ''}>{b.error_message || '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
-function Card(props: { label: string; value: string; subValue?: string; tone?: 'danger' | 'warn' | 'ok' }) {
-  return (
-    <div className={`summary-card ${props.tone ? `tone-${props.tone}` : ''}`}>
-      <div className="card-label">{props.label}</div>
-      <div className="card-value">{props.value}</div>
-      {props.subValue && <div className="card-sub">{props.subValue}</div>}
     </div>
   );
 }

@@ -66,6 +66,14 @@ export interface Finding {
   requires_human_review: boolean;
   handling_note?: string;
   handled_at?: string;
+  /** AI 模板解释（引擎 ai_explainer.py 生成） */
+  ai_explanation?: {
+    headline: string;
+    explanation: string;
+    suggestion: string;
+    evidence_prefix: string;
+    ai_generated: boolean;
+  };
 }
 
 export interface ImportError {
