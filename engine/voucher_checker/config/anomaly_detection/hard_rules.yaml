@@ -1,0 +1,150 @@
+# L3 业务规则硬约束（R001-R012）
+# 所有规则均为会计逻辑或勾稽关系驱动，不依赖阈值，100%触发即告警
+
+rules:
+  R001:
+    name: 会计恒等式校验
+    severity: HIGH
+    enabled: true
+    function: check_accounting_equation
+    description: 资产总计 ≠ 负债合计 + 所有者权益合计（超出容差）
+    tolerance_pct: 0.5
+    tolerance_absolute: 10000
+
+  R002:
+    name: 科目余额方向异常
+    severity: HIGH
+    enabled: true
+    function: check_balance_direction
+    description: 费用类期末贷方余额、收入类期末借方余额、资产类期末贷方余额、负债类期末借方余额
+    exempt_before_carry_forward: true
+    # 正常方向映射：asset=debit, liability=credit, equity=credit, revenue=credit, expense=debit, cost=debit
+    direction_map:
+      asset: debit
+      liability: credit
+      equity: credit
+      revenue: credit
+      expense: debit
+      cost: debit
+
+  R003:
+    name: 大额红字冲销
+    severity: MEDIUM
+    enabled: true
+    function: check_large_red_ink
+    description: 单笔红字金额超过阈值，需复核冲销合理性
+    amount_threshold: 50000
+    exemption_keywords: [冲销, 更正, 退货, 红字, 冲回, 折让]
+    # 触发关键词（可能暗示不当冲销）
+    risk_keywords: [跨年, 年末, 季末, 突击, 集中]
+    # 同一科目同一方向红字次数超过此次数时升为HIGH
+    frequent_red_ink_threshold: 5
+
+  R004:
+    name: 期末异常结转
+    severity: MEDIUM
+    enabled: true
+    function: check_period_end_carry
+    description: 损益类科目月末未结转（应有余额清零），或期末结转方向异常
+    # 月末必须结转至本年利润的科目类别
+    must_carry_categories: [revenue, expense, cost]
+    # 月末最后一天仍未结转=触发
+    check_on_last_day: true
+
+  R005:
+    name: 增值税销项税额勾稽
+    severity: MEDIUM
+    enabled: true
+    function: check_vat_output_linkage
+    description: 账面销项税额 / (账面收入 × 适用税率) 偏离超过阈值
+    deviation_threshold_pct: 5
+    applicable_taxpayer_types: [general_vat]
+    # 不同行业/业务的默认税率
+    default_tax_rates:
+      manufacturing: 13
+      retail: 13
+      service: 6
+      construction: 9
+      technology: 6
+
+  R006:
+    name: 所得税费用勾稽
+    severity: MEDIUM
+    enabled: true
+    function: check_income_tax_linkage
+    description: 账面所得税费用 / 账面利润总额 与法定税率偏离超过阈值
+    deviation_threshold_pct: 5
+    # 不同实体类型的法定税率
+    rates:
+      corporate: 25
+      small_low_profit_tier1: 5    # ≤100万
+      small_low_profit_tier2: 10   # 100-300万
+      high_tech: 15
+
+  R007:
+    name: 折旧摊销一致性
+    severity: LOW
+    enabled: true
+    function: check_depreciation_consistency
+    description: 固定资产折旧额/无形资产摊销额与上月差异超过阈值（无新增/处置时）
+    deviation_threshold_pct: 5
+    # 如本期有新增资产，折旧差异自动放宽至15%
+    with_addition_threshold_pct: 15
+
+  R008:
+    name: 薪酬与费用匹配
+    severity: MEDIUM
+    enabled: true
+    function: check_payroll_expense_match
+    description: 应付职工薪酬计提与相关费用科目（管理费用/销售费用/生产成本中的工资）差异超过阈值
+    deviation_threshold_pct: 10
+    # 匹配的费用科目
+    match_expense_accounts: [管理费用, 销售费用, 生产成本, 制造费用, 研发费用]
+    # 匹配关键词（摘要或科目中含这些词的计入工资费用）
+    salary_keywords: [工资, 薪酬, 奖金, 津贴, 补贴, 职工福利, 社保, 公积金]
+
+  R009:
+    name: 银行日记账与对账单匹配
+    severity: HIGH
+    enabled: true
+    function: check_bank_reconciliation
+    description: 银行存款科目借贷发生额与银行对账单差异超过阈值
+    deviation_threshold_pct: 5
+    requires: bank_statement
+    # 未上传银行对账单时自动跳过
+    skip_if_no_bank_data: true
+
+  R010:
+    name: 往来科目余额异常
+    severity: MEDIUM
+    enabled: true
+    function: check_related_party_balances
+    description: 其他应收款/其他应付款期末余额超过营业收入的比例阈值
+    revenue_ratio_threshold: 20
+    # 监控的往来科目
+    monitored_accounts: [其他应收款, 其他应付款]
+    # 金额过小不告警
+    min_absolute_amount: 50000
+
+  R011:
+    name: 存货与成本匹配
+    severity: MEDIUM
+    enabled: true
+    function: check_inventory_cost_match
+    description: 营业成本 / 平均存货周转率与历史偏离超过阈值
+    deviation_threshold_pct: 30
+    # 制造业和服务业的差异
+    industry_thresholds:
+      manufacturing: 30
+      service: 40
+
+  R012:
+    name: 费用资本化异常
+    severity: MEDIUM
+    enabled: true
+    function: check_expense_capitalization
+    description: 在建工程/无形资产新增但无对应资本化支出凭证依据
+    # 新增金额阈值
+    addition_threshold: 50000
+    # 匹配关键词
+    capital_keywords: [采购, 建设, 开发, 安装, 改造, 装修, 购置]

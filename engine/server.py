@@ -24,6 +24,11 @@ from voucher_checker.rule_registry import RuleRegistry, get_default_registry
 from voucher_checker.rules_l1 import run_l1_checks
 from voucher_checker.rules_l2 import run_l2_checks
 from voucher_checker.rules_l3 import run_l3_checks
+from voucher_checker.anomaly_detection.bank_importer import (
+    BankStatementLine,
+    BankStatementImportResult,
+    import_bank_statement_file,
+)
 
 
 # 进程内单例：豁免库、规则注册表、批量调度器
@@ -238,6 +243,21 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - import errors should be reported, not crash the engine
             import_result.import_errors.append({"message": f"余额表：{exc}"})
 
+    # 银行流水导入（可选）
+    bank_statements: list[BankStatementLine] = []
+    bank_file = find_file_by_type(files, "bank_statement")
+    if bank_file:
+        progress(task_id, "导入", "读取银行流水并执行字段映射", 35)
+        try:
+            bank_result = import_bank_statement_file(bank_file["path"])
+            bank_statements = bank_result.statements
+            for error in bank_result.import_errors:
+                import_result.import_errors.append(
+                    {"message": f"银行流水：{error.get('message', '导入失败')}"}
+                )
+        except Exception as exc:  # noqa: BLE001
+            import_result.import_errors.append({"message": f"银行流水：{exc}"})
+
     if import_result.import_errors and not import_result.lines:
         progress(task_id, "导入", "字段映射或文件解析失败", 100)
         return build_check_report(params, import_result, [])
@@ -255,10 +275,12 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
 
     # 自动查找上期历史数据
     history_lines = None
+    history_periods: list[list[VoucherLine]] | None = None
     if voucher_file:
         history_data = load_history_data(voucher_file["path"])
         if history_data:
             history_lines, _ = history_data
+            history_periods = [history_lines]  # 当前仅取上期，未来可扩展为多期
 
     progress(task_id, "L1+L2", "按行业-纳税人组合路由规则", 60)
     result = run_combined_checks(
@@ -272,6 +294,8 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         history_lines=history_lines,
         exemption_store=exemption_store,
         enabled_layers=enabled_layers,
+        bank_statements=bank_statements if bank_statements else None,
+        history_periods=history_periods if history_periods else None,
     )
 
     progress(task_id, "报告", "生成结构化检查报告 + 完备性评分 + 解释层", 100)
@@ -377,6 +401,20 @@ def preview_import(params: dict[str, Any]) -> dict[str, Any]:
             result["import_errors"].append({"message": f"余额表：{exc}"})
     else:
         result["warnings"].append("未选择余额表文件，本次检查将跳过依赖余额表的 L3 规则。")
+
+    # 银行流水预览
+    bank_file = find_file_by_type(files, "bank_statement")
+    result["bank_file"] = bank_file
+    if bank_file:
+        try:
+            bank_result = import_bank_statement_file(bank_file["path"])
+            result["bank_statement_count"] = len(bank_result.statements)
+            for error in bank_result.import_errors:
+                result["import_errors"].append(
+                    {"message": f"银行流水：{error.get('message', '导入失败')}"}
+                )
+        except Exception as exc:  # noqa: BLE001
+            result["import_errors"].append({"message": f"银行流水：{exc}"})
 
     if result["import_errors"]:
         result["ok"] = False

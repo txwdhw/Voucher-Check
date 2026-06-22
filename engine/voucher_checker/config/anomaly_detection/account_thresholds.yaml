@@ -1,0 +1,1364 @@
+# ============================================================
+# 全科目月度变动异常检测 —— 阈值矩阵
+# 覆盖企业会计准则常用科目（~80 科目）
+# 每个科目配置：分类、波动性、季节性、勾稽强度、固定阈值、统计阈值
+# ============================================================
+
+# 阈值说明：
+#   huanbi_threshold: 环比变动百分比阈值（本月 vs 上月）
+#   tongbi_threshold: 同比变动百分比阈值（本月 vs 去年同月）
+#   absolute_threshold: 绝对额阈值（元），变动超过此金额才告警（null = 不设）
+#   z_warning: 统计阈值 z 值（提示线，默认1.5）
+#   z_alert: 统计阈值 z 值（预警线，默认2.0）
+#   z_critical: 统计阈值 z 值（告警线，默认2.5）
+#
+# 分类维度：
+#   category: asset/liability/equity/revenue/cost/expense/other
+#   volatility: stable/medium/high/skip（跳过不检测）
+#   seasonality: none/weak/strong
+#   correlation_strength: strong/medium/weak
+
+accounts:
+
+  # ============================================================
+  # 资产类 — 货币资金（1xxx）
+  # ============================================================
+  "1001":
+    name: 库存现金
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [现金]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: 50000
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R002]
+
+  "1002":
+    name: 银行存款
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: strong
+    aliases: [银行, 银行存折, 活期存款, 银行存款—基本户, 银行存款—一般户]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: 500000
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R002, R009]
+    linkage: [K6]
+
+  "1012":
+    name: 其他货币资金
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [外埠存款, 银行汇票, 银行本票, 信用卡存款, 保证金]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: 100000
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  # ============================================================
+  # 资产类 — 金融资产（11xx）
+  # ============================================================
+  "1101":
+    name: 交易性金融资产
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [股票投资, 债券投资, 基金投资]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 40
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1121":
+    name: 应收票据
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [银行承兑汇票, 商业承兑汇票]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1122":
+    name: 应收账款
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: [应收, 应收款, 应收销售款, 应收客户款]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R002]
+    linkage: [K1]
+
+  "1123":
+    name: 预付账款
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [预付, 预付款, 预付货款]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1131":
+    name: 应收股利
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [应收股息]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1132":
+    name: 应收利息
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1221":
+    name: 其他应收款
+    category: asset
+    volatility: medium
+    seasonality: none
+    correlation_strength: weak
+    aliases: [其他应收, 备用金, 暂借款, 员工借款]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R010]
+
+  "1231":
+    name: 坏账准备
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [应收账款坏账准备, 其他应收款坏账准备]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  # ============================================================
+  # 资产类 — 存货（14xx）
+  # ============================================================
+  "1401":
+    name: 材料采购
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: [物资采购]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1402":
+    name: 在途物资
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [在途材料]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1403":
+    name: 原材料
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: [材料, 原料, 主要材料, 辅助材料, 外购半成品]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K2]
+
+  "1404":
+    name: 材料成本差异
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: []
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1405":
+    name: 库存商品
+    category: asset
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [商品, 产成品, 库存, 完工产品]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K2]
+
+  "1406":
+    name: 发出商品
+    category: asset
+    volatility: medium
+    seasonality: strong
+    correlation_strength: medium
+    aliases: [发出, 分期收款发出商品]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1407":
+    name: 商品进销差价
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: []
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1408":
+    name: 委托加工物资
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [委外加工物资]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1411":
+    name: 周转材料
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: weak
+    aliases: [包装物, 低值易耗品]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1471":
+    name: 存货跌价准备
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  # ============================================================
+  # 资产类 — 合同资产（14xx 新收入准则）
+  # ============================================================
+  "1475":
+    name: 合同资产
+    category: asset
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: []
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1476":
+    name: 合同履约成本
+    category: asset
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [合同成本, 履约成本]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  # ============================================================
+  # 资产类 — 长期资产（15xx-18xx）
+  # ============================================================
+  "1511":
+    name: 长期股权投资
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [长期投资, 股权投资]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1531":
+    name: 长期应收款
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1601":
+    name: 固定资产
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [固资, 设备, 房屋建筑物, 机器设备, 运输设备, 电子设备]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+    rules: [R002, R007]
+
+  "1602":
+    name: 累计折旧
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [折旧累计, 累计折旧—房屋, 累计折旧—设备]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+    rules: [R007]
+
+  "1603":
+    name: 固定资产减值准备
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1604":
+    name: 在建工程
+    category: asset
+    volatility: medium
+    seasonality: none
+    correlation_strength: medium
+    aliases: [基建工程, 安装工程, 技术改造工程]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R012]
+
+  "1605":
+    name: 工程物资
+    category: asset
+    volatility: medium
+    seasonality: none
+    correlation_strength: medium
+    aliases: [专用材料, 专用设备]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1606":
+    name: 固定资产清理
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 60
+      tongbi_threshold: 70
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1701":
+    name: 无形资产
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [无形, 专利权, 商标权, 著作权, 土地使用权, 软件]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+    rules: [R002]
+
+  "1702":
+    name: 累计摊销
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [摊销累计]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "1703":
+    name: 无形资产减值准备
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "1711":
+    name: 商誉
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "1801":
+    name: 长期待摊费用
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [待摊费用, 开办费, 装修费]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1811":
+    name: 递延所得税资产
+    category: asset
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "1901":
+    name: 待处理财产损溢
+    category: asset
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [待处理流动资产损溢, 待处理固定资产损溢]
+    layer1:
+      huanbi_threshold: 60
+      tongbi_threshold: 70
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  # ============================================================
+  # 负债类 — 流动负债（20xx-22xx）
+  # ============================================================
+  "2001":
+    name: 短期借款
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: medium
+    aliases: [短借, 银行借款, 流动资金借款]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R002]
+
+  "2201":
+    name: 应付票据
+    category: liability
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [银行承兑汇票应付, 商业承兑汇票应付]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "2202":
+    name: 应付账款
+    category: liability
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: [应付, 应付款, 应付购货款, 应付供应商款]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R002]
+    linkage: [K3]
+
+  "2203":
+    name: 预收账款
+    category: liability
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [预收, 预收款, 预收货款, 预收工程款]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K1]
+
+  "2204":
+    name: 合同负债
+    category: liability
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [新预收, 合同预收款]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K1]
+
+  "2211":
+    name: 应付职工薪酬
+    category: liability
+    volatility: stable
+    seasonality: weak
+    correlation_strength: medium
+    aliases: [应付工资, 工资, 薪酬, 人工成本, 应付社保, 应付公积金]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: 300000
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R008]
+
+  "2221":
+    name: 应交税费
+    category: liability
+    volatility: medium
+    seasonality: weak
+    correlation_strength: strong
+    aliases: [应交税金, 税金, 应交增值税, 应交所得税, 应交消费税, 应交城建税]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+    rules: [R005, R006]
+    linkage: [K5]
+
+  "2231":
+    name: 应付利息
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [利息]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "2232":
+    name: 应付股利
+    category: liability
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [应付利润]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "2241":
+    name: 其他应付款
+    category: liability
+    volatility: medium
+    seasonality: none
+    correlation_strength: weak
+    aliases: [其他应付, 暂收, 押金]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R010]
+
+  "2401":
+    name: 递延收益
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [政府补助递延, 递延收入]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  # ============================================================
+  # 负债类 — 长期负债（25xx-29xx）
+  # ============================================================
+  "2501":
+    name: 长期借款
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [长期银行借款]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "2502":
+    name: 应付债券
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "2701":
+    name: 长期应付款
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [融资租赁应付款]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "2801":
+    name: 预计负债
+    category: liability
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [产品质量保证, 未决诉讼]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "2901":
+    name: 递延所得税负债
+    category: liability
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  # ============================================================
+  # 权益类（4xxx）
+  # ============================================================
+  "4001":
+    name: 实收资本
+    category: equity
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [实收, 股本, 注册资本]
+    layer1:
+      huanbi_threshold: 5
+      tongbi_threshold: 10
+      absolute_threshold: null
+    layer2:
+      z_warning: 3.0
+      z_alert: 3.5
+      z_critical: 4.0
+
+  "4002":
+    name: 资本公积
+    category: equity
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [资本溢价, 股本溢价]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "4101":
+    name: 盈余公积
+    category: equity
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [法定盈余公积, 任意盈余公积]
+    layer1:
+      huanbi_threshold: 10
+      tongbi_threshold: 15
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+
+  "4103":
+    name: 本年利润
+    category: equity
+    volatility: high
+    seasonality: strong
+    correlation_strength: medium
+    aliases: [净利润]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+    rules: [R004]
+
+  "4104":
+    name: 利润分配
+    category: equity
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [未分配利润, 提取盈余公积, 应付利润]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  # ============================================================
+  # 成本归集类（5xxx）— 制造业核心
+  # ============================================================
+  "5001":
+    name: 生产成本
+    category: cost
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [基本生产成本, 辅助生产成本]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K2]
+
+  "5101":
+    name: 制造费用
+    category: cost
+    volatility: medium
+    seasonality: medium
+    correlation_strength: strong
+    aliases: [车间经费]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "5201":
+    name: 劳务成本
+    category: cost
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [服务成本]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+
+  "5301":
+    name: 研发支出
+    category: cost
+    volatility: medium
+    seasonality: none
+    correlation_strength: medium
+    aliases: [研发费用资本化, 开发支出]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: [R012]
+
+  # ============================================================
+  # 收入类（6xxx）
+  # ============================================================
+  "6001":
+    name: 主营业务收入
+    category: revenue
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [主收, 营业收入—主营, 产品销售收入, 服务收入]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K1, K5]
+
+  "6051":
+    name: 其他业务收入
+    category: revenue
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [其他收入, 副营收入, 材料销售收入, 租金收入]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6101":
+    name: 公允价值变动损益
+    category: revenue
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: []
+    layer1:
+      huanbi_threshold: 60
+      tongbi_threshold: 70
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6111":
+    name: 投资收益
+    category: revenue
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [投资收入, 股权投资收益, 债权投资收益]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6117":
+    name: 其他收益
+    category: revenue
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [政府补助, 税收优惠, 即征即退]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6301":
+    name: 营业外收入
+    category: revenue
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [营外收入, 资产处置利得, 罚款收入, 捐赠收入]
+    layer1:
+      huanbi_threshold: 60
+      tongbi_threshold: 70
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  # ============================================================
+  # 成本费用类（64xx-68xx）
+  # ============================================================
+  "6401":
+    name: 主营业务成本
+    category: expense
+    volatility: medium
+    seasonality: strong
+    correlation_strength: strong
+    aliases: [主成, 营业成本—主营, 产品销售成本, 服务成本结转]
+    layer1:
+      huanbi_threshold: 20
+      tongbi_threshold: 25
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K2, K3]
+
+  "6402":
+    name: 其他业务成本
+    category: expense
+    volatility: medium
+    seasonality: medium
+    correlation_strength: medium
+    aliases: [其他成本, 副营成本, 材料销售成本]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6403":
+    name: 税金及附加
+    category: expense
+    volatility: stable
+    seasonality: weak
+    correlation_strength: medium
+    aliases: [营业税金及附加, 附加税, 城建税, 教育费附加, 印花税, 房产税, 土地使用税]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    linkage: [K5]
+
+  "6601":
+    name: 销售费用
+    category: expense
+    volatility: medium
+    seasonality: medium
+    correlation_strength: weak
+    aliases: [销管费—销售, 营业费用, 广告费, 运输费, 佣金, 业务宣传费]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6602":
+    name: 管理费用
+    category: expense
+    volatility: stable
+    seasonality: none
+    correlation_strength: weak
+    aliases: [销管费—管理, 管理费, 办公费, 差旅费, 咨询费, 业务招待费]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.0
+      z_alert: 2.5
+      z_critical: 3.0
+    rules: []
+    linkage: [K4]
+
+  "6603":
+    name: 研发费用
+    category: expense
+    volatility: medium
+    seasonality: none
+    correlation_strength: medium
+    aliases: [研发支出费用化, 研究开发费]
+    layer1:
+      huanbi_threshold: 25
+      tongbi_threshold: 30
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6604":
+    name: 财务费用
+    category: expense
+    volatility: medium
+    seasonality: none
+    correlation_strength: medium
+    aliases: [财务费, 利息支出, 利息收入, 汇兑损益, 银行手续费]
+    layer1:
+      huanbi_threshold: 30
+      tongbi_threshold: 35
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6701":
+    name: 资产减值损失
+    category: expense
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [坏账损失, 存货跌价损失, 固定资产减值损失]
+    layer1:
+      huanbi_threshold: 50
+      tongbi_threshold: 60
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6711":
+    name: 营业外支出
+    category: expense
+    volatility: high
+    seasonality: none
+    correlation_strength: weak
+    aliases: [营外支出, 罚款支出, 捐赠支出, 资产处置损失]
+    layer1:
+      huanbi_threshold: 60
+      tongbi_threshold: 70
+      absolute_threshold: null
+    layer2:
+      z_warning: 1.5
+      z_alert: 2.0
+      z_critical: 2.5
+
+  "6801":
+    name: 所得税费用
+    category: expense
+    volatility: stable
+    seasonality: weak
+    correlation_strength: strong
+    aliases: [所得税, 企业所得税, 当期所得税, 递延所得税]
+    layer1:
+      huanbi_threshold: 15
+      tongbi_threshold: 20
+      absolute_threshold: null
+    layer2:
+      z_warning: 2.5
+      z_alert: 3.0
+      z_critical: 3.5
+    rules: [R006]
+
+# ============================================================
+# 默认阈值（未匹配科目使用）
+# ============================================================
+defaults:
+  volatility: medium
+  seasonality: none
+  correlation_strength: weak
+  layer1:
+    huanbi_threshold: 25
+    tongbi_threshold: 30
+    absolute_threshold: null
+  layer2:
+    z_warning: 1.5
+    z_alert: 2.0
+    z_critical: 2.5

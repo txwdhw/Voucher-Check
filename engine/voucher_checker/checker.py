@@ -31,6 +31,8 @@ from .models import Finding
 from .report_enhancer import Report, build_report
 from .rule_adapters import RULE_ADAPTERS
 from .rules_l3 import run_l3_checks
+from .anomaly_detection import run_anomaly_checks
+from .anomaly_detection.models import BankStatementLine
 from .scorer import ScoreBreakdown
 from .strict_vouchers import check_strict_vouchers
 
@@ -64,6 +66,8 @@ def run_combined_checks(
     alias: dict[str, str] | None = None,
     thresholds: dict[str, Any] | None = None,
     enabled_layers: list[str] | None = None,
+    bank_statements: list[BankStatementLine] | None = None,
+    history_periods: list[list[VoucherLine]] | None = None,
 ) -> CheckerResult:
     """主入口：运行一次完整的凭证检查"""
     layer_set = {layer.upper() for layer in (enabled_layers if enabled_layers is not None else ["L1", "L2", "L3"])}
@@ -137,6 +141,21 @@ def run_combined_checks(
                     industry=industry,
                 )
             )
+
+        # 异常检测（独立的阈值+联动体系，默认关闭）
+        try:
+            anomaly_findings = run_anomaly_checks(
+                lines=lines,
+                balance_accounts=balance_accounts,
+                history_lines=history_lines,
+                history_periods=history_periods,
+                bank_statements=bank_statements,
+                industry=industry,
+                taxpayer_type=taxpayer_type,
+            )
+            findings.extend(anomaly_findings)
+        except Exception:
+            pass  # 异常检测失败不影响主检查流程
 
     # 应用严重等级覆盖
     for f in findings:

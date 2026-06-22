@@ -209,6 +209,9 @@ function inferFileType(filePath: string): FileInfo['type'] {
   if (normalized.includes('余额') || normalized.includes('balance')) {
     return 'balance';
   }
+  if (normalized.includes('银行') || normalized.includes('bank') || normalized.includes('流水')) {
+    return 'bank_statement';
+  }
   if (normalized.includes('凭证') || normalized.includes('voucher')) {
     return 'voucher';
   }

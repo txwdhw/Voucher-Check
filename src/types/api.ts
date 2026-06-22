@@ -1,4 +1,4 @@
-export type FileType = 'voucher' | 'balance' | 'unknown';
+export type FileType = 'voucher' | 'balance' | 'bank_statement' | 'unknown';
 
 /** 纳税实体类型 —— 决定所得税处理逻辑 */
 export type EntityType =

@@ -1,0 +1,90 @@
+# 联动模型配置（K1-K6）
+# 核心思想：单一科目波动可能是正常的，但多个关联科目同时异常则高度可疑
+
+models:
+  K1:
+    name: 收入-应收联动
+    enabled: true
+    formula: Δ应收账款 / Δ营业收入
+    numerator_accounts: [应收账款]
+    denominator_accounts: [主营业务收入]
+    normal_range: [0.7, 1.3]
+    weight: 0.20
+    severity_above: MEDIUM   # 应收增长快于收入
+    severity_below: LOW      # 应收增长慢于收入
+    description: |
+      正常区间 0.7-1.3：
+      K1 > 1.3：收入增长但应收增长更快，可能存在赊销激进或收入确认问题
+      K1 < 0.7：收入增长但应收未同比例增长，可能预收增加或现金销售增加
+
+  K2:
+    name: 成本-存货联动
+    enabled: true
+    formula: Δ存货 / Δ营业成本
+    numerator_accounts: [原材料, 库存商品, 生产成本, 在产品]
+    denominator_accounts: [主营业务成本]
+    normal_range: [0.8, 1.2]
+    weight: 0.20
+    severity_above: MEDIUM   # 存货增长快于成本
+    severity_below: MEDIUM   # 存货增长慢于成本
+    description: |
+      K2 > 1.2：成本下降但存货增加，可能存在滞销或成本结转问题
+      K2 < 0.8：成本上升但存货未同比例增加，可能存在消耗加速或采购延迟
+
+  K3:
+    name: 成本-应付联动
+    enabled: true
+    formula: Δ应付账款 / Δ营业成本
+    numerator_accounts: [应付账款]
+    denominator_accounts: [主营业务成本]
+    normal_range: [0.8, 1.2]
+    weight: 0.15
+    severity_above: MEDIUM
+    severity_below: LOW
+    description: |
+      K3 > 1.2：成本下降但应付增加，可能存在延迟付款或采购增加
+      K3 < 0.8：成本上升但应付未同比例增加，可能存在预付增加或付款加速
+
+  K4:
+    name: 费用-薪酬联动
+    enabled: true
+    formula: Δ管理费用 / (Δ应付职工薪酬 + Δ累计折旧)
+    numerator_accounts: [管理费用]
+    denominator_accounts: [应付职工薪酬, 累计折旧]
+    normal_range: [0.9, 1.1]
+    weight: 0.10
+    severity_above: LOW
+    severity_below: LOW
+    description: |
+      K4 偏离 1.0 超过 ±10%，可能存在费用归集错误
+
+  K5:
+    name: 收入-税费联动
+    enabled: true
+    formula: 账面销项税额 / (账面收入 × 适用税率)
+    numerator_accounts: [应交税费]       # 从应交税费中分离销项税额
+    denominator_accounts: [主营业务收入]
+    normal_range: [0.95, 1.05]
+    weight: 0.25
+    severity_above: HIGH     # 销项税高于理论值
+    severity_below: HIGH     # 销项税低于理论值
+    description: |
+      K5 偏离可能意味着：税率适用错误、免税收入未分离、虚开发票或隐匿收入。
+      这是最高权重的联动模型（0.25），触发后应在 24 小时内复核。
+
+  K6:
+    name: 现金流-利润联动
+    enabled: true
+    formula: 经营活动现金净流入 / 净利润
+    # 以银行存款变动 + 应收账款变动作为经营活动现金流的代理
+    # 如有银行对账单数据则使用银行数据
+    cash_proxy_accounts: [银行存款]
+    profit_accounts: [本年利润]
+    normal_range: [0.5, 2.0]
+    weight: 0.10
+    severity_above: LOW
+    severity_below: MEDIUM   # 利润高但现金流差
+    skip_if_no_bank_data: false  # 用银行存款变动做代理
+    description: |
+      K6 < 0.5：利润高但现金流差，可能存在大量应收或存货占用
+      K6 > 2.0：现金流远超利润，可能存在预收大幅增加或应付延迟
