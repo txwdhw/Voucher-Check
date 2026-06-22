@@ -73,7 +73,7 @@ def test_combined_check_returns_frontend_report_shape() -> None:
     assert isinstance(result["findings"], list)
     assert isinstance(result["import_errors"], list)
     assert result["metadata"]["v3"] is True
-    assert result["markdown_report"].startswith("# 凭证检查报告")
+    # markdown_report 不随 voucher.check.combined 返回，前端通过 voucher.report.markdown 单独获取
 
 
 def test_rule_list_and_reload() -> None:

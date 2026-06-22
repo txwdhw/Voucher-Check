@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import date
 import calendar
+import re
 from typing import Iterable
 
 from .importer import VoucherLine
@@ -45,7 +46,17 @@ def run_l2_checks(
     findings.extend(check_small_scale_filing_period(lines, taxpayer_type))
     findings.extend(check_small_scale_quarterly_filing(lines, taxpayer_type))
     findings.extend(check_small_scale_tax_exempt(lines, taxpayer_type))
+    findings.extend(check_small_scale_proxy_invoice(lines, taxpayer_type))
     findings.extend(check_general_vat_revenue_without_output_tax(lines, taxpayer_type))
+    findings.extend(check_general_vat_input_tax_compliance(lines, taxpayer_type))
+    findings.extend(check_general_vat_input_transfer(lines, taxpayer_type))
+    findings.extend(check_general_vat_tax_reduction(lines, taxpayer_type))
+    findings.extend(check_general_vat_deemed_sales(lines, taxpayer_type))
+    findings.extend(check_general_vat_invoice_mismatch(lines, taxpayer_type))
+    findings.extend(check_general_vat_tax_obligation_timing(lines, taxpayer_type))
+    findings.extend(check_general_vat_extracharges(lines, taxpayer_type))
+    findings.extend(check_general_vat_differential(lines, taxpayer_type))
+    findings.extend(check_general_vat_period_end_carry(lines, taxpayer_type))
     findings.extend(check_non_vat_subject_uses_vat_accounts(lines, taxpayer_type))
     # --- 行业层面 ---
     findings.extend(check_manufacturing_cost_chain(lines, industry))
@@ -240,6 +251,13 @@ def check_small_scale_reduced_rate_eligibility(lines: list[VoucherLine], taxpaye
     for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
         text = join_text(voucher_lines)
         if not contains_any(text, REDUCED_RATE_KEYWORDS):
+            continue
+        # 方向锁：我方应为服务提供方（有收入贷方），排除采购场景
+        has_revenue = any(
+            line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+            for line in voucher_lines
+        )
+        if not has_revenue:
             continue
         matched = [keyword for keyword in ineligible_keywords if keyword in text]
         if not matched:
@@ -1539,6 +1557,15 @@ def check_mfg_consumption_tax(lines: list[VoucherLine], industry: str, taxpayer_
     if not consumer_lines:
         return []
 
+    # 方向锁：我方应为生产/销售方（有收入贷方或库存商品贷方），排除购买应税消费品的场景
+    has_sales_or_production = any(
+        (line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS))
+        or (line.credit_amount > 0 and contains_any(line.account_name, ("库存商品", "产成品")))
+        for line in lines
+    )
+    if not has_sales_or_production:
+        return []
+
     tax_lines = [line for line in lines if "应交消费税" in line.account_name or "消费税" in line.summary]
     if tax_lines:
         return []
@@ -1867,6 +1894,13 @@ def check_service_small_scale_rate_restriction(
 
     findings: list[Finding] = []
     if restricted_lines:
+        # 方向锁：我方应为服务提供方（有收入贷方），排除支付服务费的采购场景
+        has_revenue = any(
+            line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+            for line in lines
+        )
+        if not has_revenue:
+            return []
         findings.append(
             Finding(
                 rule_id="L2-IND-SVC-S-006",
@@ -1884,4 +1918,675 @@ def check_service_small_scale_rate_restriction(
             )
         )
 
+    return findings
+
+
+# ============================================================
+# 新税务规则：一般纳税人（G-002 ~ G-010）
+# ============================================================
+
+def check_general_vat_input_tax_compliance(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-002：一般纳税人进项税抵扣合规。
+
+    进项税借方应有合规凭证依据（专用发票/海关进口/完税凭证/计算抵扣等关键词）。
+    方向天然确定（进项税借方 = 我方采购），无需额外方向锁。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        input_tax_lines = [
+            line for line in voucher_lines
+            if line.debit_amount > 0 and ("进项税额" in line.account_name or "进项税" in line.account_name)
+        ]
+        if not input_tax_lines:
+            continue
+
+        # 检查摘要/辅助核算中是否有合规凭证关键词
+        compliance_keywords = (
+            "专用发票", "海关进口", "完税凭证", "计算抵扣",
+            "农产品", "通行费", "国内旅客运输", "扣税凭证",
+        )
+        text = join_text(voucher_lines)
+        if contains_any(text, compliance_keywords):
+            continue
+
+        # 排除月末结转进项税的凭证（进项税额结转到转出未交增值税）
+        if contains_any(text, ("转出未交", "结转进项", "转出多交")):
+            continue
+
+        first_line = input_tax_lines[0]
+        tax_debit = round(sum(line.debit_amount for line in input_tax_lines), 2)
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-G-002-{index:03d}",
+                rule_id="L2-TAX-G-002",
+                rule_name="一般纳税人进项税抵扣合规",
+                title="进项税额借方缺少合规抵扣凭证依据",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                amount=tax_debit,
+                evidence=[
+                    f"凭证 {voucher_no} 存在进项税额借方 {tax_debit:,.2f}，"
+                    f"但摘要/辅助核算未命中专用发票、海关进口、完税凭证、计算抵扣等合规凭证关键词。",
+                ],
+                calculation="进项税额借方发生额 > 0，且全凭证文本未命中合规凭证关键词。",
+                recommendation="确认该笔进项税是否有增值税专用发票、海关进口增值税缴款书或符合计算抵扣条件的凭证支撑。如无合规凭证，不得抵扣进项税额。",
+                requires_human_review=True,
+                source_refs=source_refs(input_tax_lines[:5]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_input_transfer(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-003：一般纳税人进项税额转出。
+
+    摘要含"转出"/"不得抵扣"时，应有进项税额转出贷方。
+    方向锁：排除月末"转出未交增值税"/"转出多交增值税"结转场景。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+
+        # 方向锁：排除月末结转场景（"转出未交增值税"是正常结转，不是进项转出）
+        carry_keywords = ("转出未交增值税", "转出多交增值税", "结转未交", "结转多交")
+        if contains_any(text, carry_keywords):
+            continue
+
+        # 触发关键词
+        trigger_keywords = ("转出", "不得抵扣", "免税项目", "非应税项目", "集体福利", "个人消费")
+        if not contains_any(text, trigger_keywords):
+            continue
+
+        # 检查是否已有进项税额转出贷方
+        has_transfer = any(
+            line.credit_amount > 0 and "进项税额转出" in line.account_name
+            for line in voucher_lines
+        )
+        if has_transfer:
+            continue
+
+        first_line = voucher_lines[0]
+        matched_kw = [kw for kw in trigger_keywords if kw in text]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-G-003-{index:03d}",
+                rule_id="L2-TAX-G-003",
+                rule_name="一般纳税人进项税额转出",
+                title="摘要提示不得抵扣/转出但未识别到进项税额转出贷方",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[
+                    f"凭证 {voucher_no} 摘要/科目命中（{', '.join(matched_kw)}），"
+                    f"但未识别到进项税额转出贷方。",
+                ],
+                calculation="凭证文本存在进项转出线索，但同凭证未识别进项税额转出科目贷方。",
+                recommendation="确认该业务是否需要做进项税额转出。用于免税项目、非应税项目、集体福利或个人消费的进项税额不得抵扣，应做转出处理。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_tax_reduction(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-004：一般纳税人减免税核算路径。
+
+    有收入且摘要含免税/零税率时，应有对应减免税款或营业外收入科目。
+    方向锁1：必须有收入贷方（我方销售）。
+    方向锁2：排除「购买/采购/购入」出现在摘要中（我方采购免税货物）。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        # 方向锁1：必须有收入贷方
+        revenue_lines = [
+            line for line in voucher_lines
+            if line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+        ]
+        if not revenue_lines:
+            continue
+
+        text = join_text(voucher_lines)
+
+        trigger_keywords = ("免税", "不征税", "零税率", "即征即退")
+        if not contains_any(text, trigger_keywords):
+            continue
+
+        # 方向锁2：排除我方采购场景
+        if contains_any(text, ("购买", "采购", "购入", "购进")):
+            continue
+
+        # 检查是否有减免核算路径
+        reduction_keywords = ("减免税款", "营业外收入", "其他收益", "政府补助")
+        if contains_any(text, reduction_keywords):
+            continue
+
+        revenue_total = round(sum(line.credit_amount for line in revenue_lines), 2)
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-G-004-{index:03d}",
+                rule_id="L2-TAX-G-004",
+                rule_name="一般纳税人减免税核算路径",
+                title="免税/零税率收入缺少税费减免核算说明",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=revenue_lines[0].voucher_date,
+                account_name=revenue_lines[0].account_name,
+                amount=revenue_total,
+                evidence=[
+                    f"凭证 {voucher_no} 存在贷方收入 {revenue_total:,.2f}，"
+                    f"摘要/科目命中免税/不征税/零税率/即征即退关键词，"
+                    f"但未识别到减免税款、营业外收入、其他收益或政府补助科目。",
+                ],
+                calculation="贷方收入 > 0；触发关键词命中；减免核算路径关键词未命中。",
+                recommendation="确认免税/零税率业务的核算路径。减免的增值税应通过「应交税费—减免税款」或「营业外收入—政府补助」核算。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_deemed_sales(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-005：一般纳税人视同销售识别。
+
+    摘要含赠送/对外投资/分配/抵债/员工福利时，应有销项税额。
+    方向锁：必须有资产流出（库存商品/原材料贷方）或资金流入（收到对价）或收入贷方，
+    表明是我方将货物/服务转移给他人。排除我方收到赠送。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+
+        trigger_keywords = ("赠送", "对外投资", "分配", "抵债", "员工福利")
+        if not contains_any(text, trigger_keywords):
+            continue
+
+        # 方向锁1：我方是资产转出方，至少满足以下之一
+        has_outflow = any(
+            line.credit_amount > 0 and contains_any(
+                line.account_name,
+                ("库存商品", "原材料", "产成品", "发出商品"),
+            )
+            for line in voucher_lines
+        )
+        has_inflow = any(
+            line.debit_amount > 0 and contains_any(
+                line.account_name,
+                ("银行存款", "库存现金", "应收账款", "现金"),
+            )
+            for line in voucher_lines
+        )
+        has_revenue = any(
+            line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+            for line in voucher_lines
+        )
+
+        if not (has_outflow or has_inflow or has_revenue):
+            continue  # 可能是我方收到赠送，不触发
+
+        # 方向锁2：排除我方收到赠送
+        if contains_any(text, ("收到赠送", "供应商赠送", "接受捐赠", "受赠")):
+            continue
+
+        # 检查是否有销项税额
+        has_output_tax = any(
+            line.credit_amount > 0 and (
+                "销项税额" in line.account_name or "进项税额转出" in line.account_name
+            )
+            for line in voucher_lines
+        )
+        if has_output_tax:
+            continue
+
+        first_line = voucher_lines[0]
+        matched_kw = [kw for kw in trigger_keywords if kw in text]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-G-005-{index:03d}",
+                rule_id="L2-TAX-G-005",
+                rule_name="一般纳税人视同销售识别",
+                title="疑似视同销售行为未计提销项税额",
+                layer="L2",
+                severity="MEDIUM",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[
+                    f"凭证 {voucher_no} 摘要命中（{', '.join(matched_kw)}），"
+                    f"存在资产流出/资金流入/收入确认线索，但未识别到销项税额或进项税额转出贷方。",
+                ],
+                calculation="触发关键词命中；方向锁通过（我方为资产转出方）；销项税额/进项税额转出贷方未命中。",
+                recommendation="视同销售行为（赠送、对外投资、分配、抵债、员工福利）应按公允价值计提销项税额。请确认是否需要补提。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_invoice_mismatch(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-006：一般纳税人收入与开票差异。
+
+    有收入贷方且摘要含"开票"/"发票"时，尝试比较凭证收入与摘要中开票金额。
+    凭证层面没有发票结构化数据，仅做粗检；无法提取金额时标记需人工核对。
+    方向锁：已有收入贷方判断。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        revenue_lines = [
+            line for line in voucher_lines
+            if line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+        ]
+        if not revenue_lines:
+            continue
+
+        text = join_text(voucher_lines)
+        if not contains_any(text, ("开票", "发票", "开票金额", "发票金额")):
+            continue
+
+        revenue_total = round(sum(line.credit_amount for line in revenue_lines), 2)
+
+        # 尝试从摘要中提取开票金额数字
+        invoice_amount = None
+        for line in voucher_lines:
+            m = re.search(r'(?:开票|发票)\D*?(\d[\d,]*\.?\d*)', line.summary)
+            if m:
+                try:
+                    invoice_amount = float(m.group(1).replace(",", ""))
+                    break
+                except ValueError:
+                    continue
+
+        if invoice_amount is None:
+            findings.append(
+                Finding(
+                    finding_id=f"F-L2-TAX-G-006-{index:03d}",
+                    rule_id="L2-TAX-G-006",
+                    rule_name="一般纳税人收入与开票差异",
+                    title="凭证摘要提及开票但无法自动提取开票金额，需人工核对",
+                    layer="L2",
+                    severity="LOW",
+                    status="review_required",
+                    voucher_no=voucher_no,
+                    voucher_date=revenue_lines[0].voucher_date,
+                    account_name=revenue_lines[0].account_name,
+                    amount=revenue_total,
+                    evidence=[
+                        f"凭证 {voucher_no} 贷方收入 {revenue_total:,.2f}，"
+                        f"摘要含开票/发票关键词但无法自动提取开票金额。",
+                    ],
+                    calculation="",
+                    recommendation="人工核对凭证收入金额与开票金额是否一致。",
+                    requires_human_review=True,
+                    source_refs=source_refs(voucher_lines[:5]),
+                )
+            )
+            continue
+
+        diff_ratio = (
+            abs(revenue_total - invoice_amount) / max(revenue_total, invoice_amount, 1)
+            if max(revenue_total, invoice_amount, 1) > 0 else 0
+        )
+        if diff_ratio > 0.10:
+            findings.append(
+                Finding(
+                    finding_id=f"F-L2-TAX-G-006-{index:03d}",
+                    rule_id="L2-TAX-G-006",
+                    rule_name="一般纳税人收入与开票差异",
+                    title="凭证收入与开票金额差异超过10%",
+                    layer="L2",
+                    severity="LOW",
+                    status="review_required",
+                    voucher_no=voucher_no,
+                    voucher_date=revenue_lines[0].voucher_date,
+                    account_name=revenue_lines[0].account_name,
+                    amount=abs(revenue_total - invoice_amount),
+                    evidence=[
+                        f"凭证 {voucher_no} 贷方收入 {revenue_total:,.2f}，"
+                        f"摘要中开票金额约 {invoice_amount:,.2f}。",
+                    ],
+                    calculation=(
+                        f"差异率 = |{revenue_total:,.2f} - {invoice_amount:,.2f}| "
+                        f"/ max({revenue_total:,.2f}, {invoice_amount:,.2f}) = {diff_ratio:.1%}"
+                    ),
+                    recommendation="核对账载收入与开票金额是否一致。差异可能源于：未开票收入、先开票后确认收入、分期开票或金额录入错误。",
+                    requires_human_review=True,
+                    source_refs=source_refs(voucher_lines[:5]),
+                )
+            )
+
+    return findings
+
+
+def check_general_vat_tax_obligation_timing(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-007：一般纳税人纳税义务时间检查。
+
+    预收账款/合同负债贷方余额过大可能表明已触发纳税义务但未确认收入。
+    方向天然正确（预收贷方=收到钱），无需额外方向锁。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    advance_keywords = ("预收账款", "合同负债")
+    advance_lines = [line for line in lines if contains_any(line.account_name, advance_keywords)]
+    if not advance_lines:
+        return []
+
+    advance_credit = round(sum(line.credit_amount for line in advance_lines), 2)
+
+    revenue_lines = [
+        line for line in lines
+        if contains_any(line.account_name, REVENUE_KEYWORDS) and line.credit_amount > 0
+    ]
+    revenue_total = round(sum(line.credit_amount for line in revenue_lines), 2)
+
+    if revenue_total == 0:
+        return []
+
+    ratio = advance_credit / revenue_total
+    if ratio < 0.10 or advance_credit < 50000:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            finding_id="F-L2-TAX-G-007-001",
+            rule_id="L2-TAX-G-007",
+            rule_name="一般纳税人纳税义务时间",
+            title="预收账款余额占收入比例偏高，需核查纳税义务时间",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            account_name="预收账款/合同负债",
+            amount=advance_credit,
+            evidence=[
+                f"预收账款/合同负债贷方合计 {advance_credit:,.2f}。",
+                f"主营业务收入贷方合计 {revenue_total:,.2f}。",
+                f"预收占收入比 = {ratio:.1%}。",
+                "采用预收款方式销售货物/服务的，纳税义务发生时间为发出货物/提供服务当天。",
+            ],
+            calculation=f"预收占比 = {advance_credit:,.2f} / {revenue_total:,.2f} = {ratio:.1%}",
+            recommendation="逐笔核查预收款项对应的履约进度。如已完成履约但未转收入，应按税法规定确认收入并申报增值税。",
+            requires_human_review=True,
+            source_refs=source_refs(advance_lines[:10]),
+        )
+    )
+    return findings
+
+
+def check_general_vat_extracharges(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-008：一般纳税人价外费用检查。
+
+    价外费用是我方随销售收取的附加费用，属于增值税应税范围。
+    方向锁1：排除摘要含"支付"/"缴纳"/"付款"的我方支出场景。
+    方向锁2：必须有资金流入（银行存款/库存现金/应收账款借方）。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+
+        trigger_keywords = (
+            "手续费", "违约金", "赔偿", "滞纳金", "补贴",
+            "延期付款利息", "延期利息", "包装费", "包装物租金",
+        )
+        if not contains_any(text, trigger_keywords):
+            continue
+
+        # 方向锁1：排除我方支付场景
+        pay_keywords = ("支付", "缴纳", "付款", "支出", "缴付")
+        if contains_any(text, pay_keywords):
+            continue
+
+        # 方向锁2：必须有资金流入（我方收款）
+        has_inflow = any(
+            line.debit_amount > 0 and contains_any(
+                line.account_name,
+                ("银行存款", "库存现金", "应收账款", "现金"),
+            )
+            for line in voucher_lines
+        )
+        if not has_inflow:
+            continue
+
+        # 检查是否已有销项税额
+        has_output_tax = any(
+            line.credit_amount > 0 and (
+                "销项税额" in line.account_name
+                or "应交税费—应交增值税" in line.account_name
+            )
+            for line in voucher_lines
+        )
+        if has_output_tax:
+            continue
+
+        first_line = voucher_lines[0]
+        matched_kw = [kw for kw in trigger_keywords if kw in text]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-G-008-{index:03d}",
+                rule_id="L2-TAX-G-008",
+                rule_name="一般纳税人价外费用检查",
+                title="疑似收取价外费用未计提销项税额",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[
+                    f"凭证 {voucher_no} 命中价外费用关键词（{', '.join(matched_kw)}），"
+                    f"且存在资金流入，但未识别到销项税额贷方。",
+                ],
+                calculation="价外费用关键词命中；资金流入方向确认（我方收款）；销项税额贷方未命中。",
+                recommendation="向购买方收取的价外费用（手续费、违约金、赔偿金、包装费等）属于增值税应税范围，应按对应的货物/服务税率计提销项税额。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:10]),
+            )
+        )
+    return findings
+
+
+def check_general_vat_differential(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-009：一般纳税人差额征税识别。
+
+    适用差额征税的行业应有对应差额征税科目。
+    全量凭证层面检查（差额征税科目通常集中设置在月末）。
+    方向锁：全量凭证中必须有收入贷方（我方提供服务）。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    diff_keywords = ("经纪代理", "旅游服务", "劳务派遣", "客运站", "人力资源", "安保服务")
+    diff_lines = [
+        line for line in lines
+        if contains_any(line.summary, diff_keywords) or contains_any(line.account_name, diff_keywords)
+    ]
+    if not diff_lines:
+        return []
+
+    # 方向锁：必须有收入贷方（我方提供服务，而非采购差额征税服务）
+    has_revenue = any(
+        line.credit_amount > 0 and contains_any(line.account_name, REVENUE_KEYWORDS)
+        for line in lines
+    )
+    if not has_revenue:
+        return []
+
+    # 全量检查是否已有差额征税科目
+    diff_account_keywords = ("销项税额抵减", "差额征税")
+    has_diff_account = any(
+        contains_any(line.account_name, diff_account_keywords)
+        for line in lines
+    )
+    if has_diff_account:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            finding_id="F-L2-TAX-G-009-001",
+            rule_id="L2-TAX-G-009",
+            rule_name="一般纳税人差额征税识别",
+            title="差额征税业务未识别到对应差额征税科目",
+            layer="L2",
+            severity="MEDIUM",
+            status="review_required",
+            account_name=diff_lines[0].account_name if diff_lines else None,
+            evidence=[
+                f"识别到差额征税相关业务线索（{', '.join(sorted(set(line.summary[:20] for line in diff_lines[:3])))}）。",
+                "经纪代理、旅游服务、劳务派遣等业务适用差额征税，应通过「应交税费—应交增值税（销项税额抵减）」科目核算可扣除部分。",
+            ],
+            calculation="差额征税业务关键词命中；全量凭证中「销项税额抵减」/「差额征税」科目未命中。",
+            recommendation="确认是否适用差额征税政策（财税〔2016〕36号附件2）。如适用，应在「应交税费—应交增值税（销项税额抵减）」科目中核算差额扣除金额。",
+            requires_human_review=True,
+            source_refs=source_refs(diff_lines[:5]),
+        )
+    )
+    return findings
+
+
+def check_general_vat_period_end_carry(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-G-010：一般纳税人期末增值税结转检查。
+
+    月末存在应交增值税活动时，应有「转出未交增值税」或「转出多交增值税」结转分录。
+    方向天然确定（结转分录方向固定）。
+    """
+    if taxpayer_type != "general_vat":
+        return []
+
+    vat_lines = [
+        line for line in lines
+        if contains_any(line.account_name, VAT_ACCOUNT_KEYWORDS)
+        and (line.debit_amount > 0 or line.credit_amount > 0)
+    ]
+    if not vat_lines:
+        return []
+
+    latest = _latest_voucher_date(lines)
+    if latest is None:
+        return []
+
+    # 非月末最后一天不检查
+    if latest.day != calendar.monthrange(latest.year, latest.month)[1]:
+        return []
+
+    # 检查是否存在转出未交/转出多交结转
+    carry_keywords = ("转出未交增值税", "转出多交增值税", "未交增值税")
+    has_carry = any(
+        contains_any(line.account_name, carry_keywords)
+        for line in lines
+    )
+    if has_carry:
+        return []
+
+    findings: list[Finding] = []
+    findings.append(
+        Finding(
+            finding_id="F-L2-TAX-G-010-001",
+            rule_id="L2-TAX-G-010",
+            rule_name="一般纳税人期末增值税结转",
+            title="月末存在应交增值税活动但未识别到转出未交/多交增值税结转分录",
+            layer="L2",
+            severity="LOW",
+            status="review_required",
+            voucher_date=latest.isoformat(),
+            evidence=[
+                f"检查期间最晚凭证日期为月末 {latest.isoformat()}。",
+                f"存在应交增值税相关科目发生额（共 {len(vat_lines)} 行）。",
+                "未识别到「转出未交增值税」或「转出多交增值税」科目。",
+                "一般纳税人月末通常应将「应交税费—应交增值税」余额转入「应交税费—未交增值税」。",
+            ],
+            calculation="最晚凭证日为自然月末；应交增值税活动 > 0；期末结转科目未命中。",
+            recommendation="检查月末税费结转凭证是否已纳入导出范围。若凭证导出未覆盖月末处理日期，应补充后重跑。",
+            requires_human_review=True,
+            source_refs=source_refs(vat_lines[:10]),
+        )
+    )
+    return findings
+
+
+# ============================================================
+# 新税务规则：小规模纳税人（S-007）
+# ============================================================
+
+def check_small_scale_proxy_invoice(lines: list[VoucherLine], taxpayer_type: str) -> list[Finding]:
+    """L2-TAX-S-007：小规模纳税人代开发票识别。
+
+    摘要含"代开"时，应有应交税费—应交增值税借方（预缴税金）。
+    方向锁：排除"代开运费""代收代付"等非我方业务场景。
+    """
+    if taxpayer_type != "small_scale_vat":
+        return []
+
+    findings: list[Finding] = []
+    for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
+        text = join_text(voucher_lines)
+
+        if "代开" not in text:
+            continue
+
+        # 方向锁：排除代收代付/帮别人代开
+        if contains_any(text, ("代开运费", "代收代付", "代垫", "代开材料", "代购", "代付运费")):
+            continue
+
+        # 检查是否已有应交增值税借方（预缴税金）
+        has_vat_debit = any(
+            line.debit_amount > 0 and contains_any(line.account_name, SMALL_SCALE_VAT_ACCOUNT_KEYWORDS)
+            for line in voucher_lines
+        )
+        if has_vat_debit:
+            continue
+
+        first_line = voucher_lines[0]
+        findings.append(
+            Finding(
+                finding_id=f"F-L2-TAX-S-007-{index:03d}",
+                rule_id="L2-TAX-S-007",
+                rule_name="小规模代开发票识别",
+                title="代开发票业务未识别到应交增值税借方（预缴税金）",
+                layer="L2",
+                severity="LOW",
+                status="review_required",
+                voucher_no=voucher_no,
+                voucher_date=first_line.voucher_date,
+                account_name=first_line.account_name,
+                evidence=[
+                    f"凭证 {voucher_no} 摘要命中「代开」关键词，"
+                    f"但未识别到应交税费—应交增值税借方（预缴税金）。",
+                ],
+                calculation="代开关键词命中；方向锁通过（非代收代付）；应交增值税借方未命中。",
+                recommendation="小规模纳税人申请税务机关代开发票时，通常需先预缴增值税。确认该代开业务是否已预缴税款并入账。",
+                requires_human_review=True,
+                source_refs=source_refs(voucher_lines[:5]),
+            )
+        )
     return findings
