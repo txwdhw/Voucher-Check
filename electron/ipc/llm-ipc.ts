@@ -478,6 +478,7 @@ function inferTaskIntent(question: string): string {
   if (/税|销项|进项|抵扣|增值税|所得税|个税|申报|税率|发票|虚开/.test(q)) return 'tax_analysis';
   if (/上月|上期|上个月|去年|同期|对比|变化|趋势|跨期|连续|历史/.test(q)) return 'cross_period';
   if (/建议|怎么办|如何.*处理|怎么改|修正|调整|分录|补/.test(q)) return 'action_advice';
+  if (/生成.*报告|撰写|写.*报告|出具|起草|编写/.test(q)) return 'report_writing';
   return 'general';
 }
 
@@ -491,6 +492,7 @@ function getTaskInstructions(intent: string): string {
     tax_analysis: base + '请从税务合规角度分析：1) 适用的具体税法条款和文号 2) 计算是否正确 3) 是否存在少缴/多缴/漏缴风险 4) 与申报表的勾稽关系。触及红线问题时必须明确指出法律后果。' + structured,
     cross_period: base + '请对比分析不同期间的数据变化：1) 变化的幅度和方向 2) 可能的原因（业务/季节/错误）3) 是否需要进一步调查。只基于当前已有的数据，不要假设不存在的数据。' + structured,
     action_advice: base + '请给出可操作的处理建议：1) 具体分录（借贷科目和金额确定方法）2) 需要收集的外部资料 3) 处理优先级和时间建议。分录建议必须注明"金额需人工根据实际确定"。' + structured,
+    report_writing: base + '请生成正式的检查报告章节：1) 使用规范的财务报告语言 2) 问题按严重程度排序 3) 每个问题包含：凭证定位、证据链、改进建议 4) 结尾附改进清单。不得编造数据，所有引用必须有原始finding支撑。' + structured,
     general: base + '请基于当前上下文回答用户问题。涉及财务数据时必须引用具体证据，不确定处必须标注。' + structured,
   };
   return instructions[intent] ?? instructions.general;

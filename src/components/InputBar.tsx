@@ -281,11 +281,41 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       const highCount = report.issues_by_severity.HIGH ?? 0;
       const mediumCount = report.issues_by_severity.MEDIUM ?? 0;
       const lowCount = report.issues_by_severity.LOW ?? 0;
+      const summaryMsgId = crypto.randomUUID();
       addMessage({
-        id: crypto.randomUUID(),
+        id: summaryMsgId,
         role: 'assistant',
-        content: `检查完成。发现 ${highCount} 个高风险、${mediumCount} 个中风险、${lowCount} 个低风险问题。如需查看详细报告，请输入「生成检查报告」。`
+        content: `检查完成。发现 ${highCount} 个高风险、${mediumCount} 个中风险、${lowCount} 个低风险问题。正在生成智能摘要…`
       });
+
+      // 自动调用 LLM 生成智能摘要
+      if (highCount + mediumCount > 0) {
+        try {
+          const summaryPrompt = `请对以下凭证检查结果做一个简洁的总体摘要（100-200字）：\n评分：${report.score}/100\n高风险：${highCount}个\n中风险：${mediumCount}个\n低风险：${lowCount}个\n\n重点问题：\n${report.findings.filter(f => f.severity === 'HIGH' || f.severity === 'MEDIUM').slice(0, 5).map((f, i) => `${i+1}. [${f.severity}] ${f.rule_name}：${f.recommendation?.slice(0, 50) ?? ''}`).join('\n')}\n\n请说明：1) 整体评价 2) 最需关注的前3个问题 3) 建议的处理顺序。不要逐条复述，要提炼归纳。`;
+
+          const result = await window.voucherAI.askModel({
+            modelId: activeModelId,
+            taskType: 'audit-review',
+            prompt: summaryPrompt,
+            history: [],
+            context: {
+              clientName: activeClient?.name,
+              period: activeClient?.period,
+              industry,
+              taxpayerType: activeClient?.taxpayerType,
+              accountingStandard: activeClient?.accountingStandard,
+              entityType: activeClient?.entityType,
+              report,
+            }
+          });
+
+          updateMessage(summaryMsgId, `检查完成。${result.answer}\n\n---\n如需查看详细报告，请输入「生成检查报告」。如需逐条复核，请在右侧报告面板中操作。`);
+        } catch {
+          updateMessage(summaryMsgId, `检查完成。发现 ${highCount} 个高风险、${mediumCount} 个中风险、${lowCount} 个低风险问题。如需查看详细报告，请输入「生成检查报告」。`);
+        }
+      } else {
+        updateMessage(summaryMsgId, `检查完成。发现 ${highCount} 个高风险、${mediumCount} 个中风险、${lowCount} 个低风险问题。当前规则范围内未发现高风险异常。如需查看详细报告，请输入「生成检查报告」。`);
+      }
     } catch (error) {
       addMessage({
         id: crypto.randomUUID(),

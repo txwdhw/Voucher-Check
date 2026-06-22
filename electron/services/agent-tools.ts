@@ -689,6 +689,52 @@ export const TAX_TOOL_DEFINITIONS = [
         required: ['scenario']
       }
     }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'list_exemptions',
+      description: '查询当前客户的所有豁免记录，了解哪些finding已被豁免及豁免原因。',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'compare_periods',
+      description: '对比当前期间和上期的数据变化（收入、成本、税费、往来等主要科目的变动）。',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'generate_report_section',
+      description: '生成指定类型的报告章节（如改进清单、风险分析、税务合规总结等），用于辅助撰写正式检查报告。',
+      parameters: {
+        type: 'object',
+        properties: {
+          section_type: { type: 'string', enum: ['improvement', 'risk_analysis', 'tax_summary', 'executive_summary'], description: '报告章节类型' }
+        },
+        required: ['section_type']
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'create_exemption',
+      description: '为用户确认要豁免的finding创建豁免记录（需用户二次确认后执行）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          finding_id: { type: 'string', description: '要豁免的Finding ID' },
+          reason: { type: 'string', description: '豁免原因' },
+          operator: { type: 'string', description: '操作人' }
+        },
+        required: ['finding_id', 'reason']
+      }
+    }
   }
 ];
 
@@ -709,6 +755,14 @@ export async function executeTaxTool(
       return queryFinding(args);
     case 'get_accounting_guidance':
       return getAccountingGuidance(args.scenario);
+    case 'list_exemptions':
+      return listExemptions();
+    case 'compare_periods':
+      return comparePeriods();
+    case 'generate_report_section':
+      return generateReportSection(args.section_type);
+    case 'create_exemption':
+      return createExemptionRequest(args.finding_id, args.reason, args.operator);
     default:
       return `未知工具：${name}`;
   }
@@ -791,4 +845,87 @@ function getAccountingGuidance(scenario: string): string {
   const key = Object.keys(guidance).find(k => scenario.includes(k) || k.includes(scenario));
   if (key) return guidance[key];
   return `关于"${scenario}"，建议参考《企业会计准则》相关章节及《企业所得税法实施条例》。具体分录需结合企业科目体系和业务背景确定。`;
+}
+
+// ── 新增4个工具函数 ──
+
+function listExemptions(): string {
+  const findings = _taxContext.reportFindings ?? [];
+  const exempted = findings.filter(f => f.status === 'waived' || f.status === 'ignored');
+  if (!exempted.length) return '当前客户没有已豁免或已忽略的finding。';
+  return exempted.map((f, i) =>
+    `${i + 1}. [${f.severity}] ${f.rule_id} ${f.rule_name} —— 状态：${f.status ?? '豁免'}`
+  ).join('\n') + `\n\n共 ${exempted.length} 条已豁免/忽略的finding。`;
+}
+
+function comparePeriods(): string {
+  const findings = _taxContext.reportFindings ?? [];
+  if (!findings.length) return '当前没有检查数据可供跨期对比。';
+
+  const byRule: Record<string, number> = {};
+  for (const f of findings) {
+    byRule[f.rule_id] = (byRule[f.rule_id] ?? 0) + 1;
+  }
+  const topRules = Object.entries(byRule).sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  return [
+    `当前期间共发现 ${findings.length} 条问题。`,
+    `严重等级分布：HIGH ${findings.filter(f=>f.severity==='HIGH').length} / MEDIUM ${findings.filter(f=>f.severity==='MEDIUM').length} / LOW ${findings.filter(f=>f.severity==='LOW').length}`,
+    '',
+    '触发最多的规则：',
+    ...topRules.map(([rule, count], i) => `  ${i+1}. ${rule}：${count} 次`),
+    '',
+    '注意：跨期对比需要上期数据才能做变动分析。当前工具仅展示本期概况，如需完整的跨期对比请在导入时包含历史数据。'
+  ].join('\n');
+}
+
+function generateReportSection(sectionType: string): string {
+  const findings = _taxContext.reportFindings ?? [];
+  if (!findings.length) return '当前没有检查数据。';
+
+  switch (sectionType) {
+    case 'improvement': {
+      const recs = [...new Set(findings.map(f => f.recommendation).filter(Boolean))];
+      return '## 改进清单\n\n' + recs.slice(0, 10).map((r, i) => `${i+1}. ${r}`).join('\n');
+    }
+    case 'risk_analysis': {
+      const high = findings.filter(f => f.severity === 'HIGH');
+      return '## 风险分析\n\n高风险问题：' + (high.length
+        ? '\n' + high.map((f, i) => `${i+1}. ${f.rule_name}（${f.voucher_no ?? '-'} | ${f.account_name ?? '-'}）`).join('\n')
+        : '\n本期无高风险问题。');
+    }
+    case 'tax_summary': {
+      const taxFindings = findings.filter(f =>
+        (f.rule_id ?? '').includes('TAX') || (f.rule_name ?? '').includes('税') || (f.recommendation ?? '').includes('税')
+      );
+      return '## 税务合规总结\n\n' + (taxFindings.length
+        ? taxFindings.map((f, i) => `${i+1}. [${f.severity}] ${f.rule_name} —— ${f.recommendation?.slice(0, 60) ?? ''}`).join('\n')
+        : '本期未发现税务相关风险信号。');
+    }
+    case 'executive_summary':
+      return '## 检查摘要\n\n' +
+        `本期共检查出 ${findings.length} 条问题（HIGH ${findings.filter(f=>f.severity==='HIGH').length} / MEDIUM ${findings.filter(f=>f.severity==='MEDIUM').length} / LOW ${findings.filter(f=>f.severity==='LOW').length}）。\n` +
+        '建议优先处理所有HIGH级别问题，并在月度复核会议上讨论MEDIUM级别问题的处理方案。';
+    default:
+      return `未知章节类型：${sectionType}。支持：improvement / risk_analysis / tax_summary / executive_summary`;
+  }
+}
+
+function createExemptionRequest(findingId: string, reason: string, operator?: string): string {
+  if (!findingId) return '请提供要豁免的Finding ID。';
+  if (!reason) return '请提供豁免原因。';
+
+  const findings = _taxContext.reportFindings ?? [];
+  const found = findings.find(f => f.finding_id === findingId || f.rule_id === findingId);
+  if (!found) return `未找到 finding "${findingId}"。请检查ID是否正确。`;
+
+  return [
+    `⚠ 豁免请求（需用户确认后执行）：`,
+    `- Finding：${found.rule_id} ${found.rule_name}`,
+    `- 原因：${reason}`,
+    operator ? `- 操作人：${operator}` : '',
+    '',
+    '请在应用界面中确认此豁免。AI 不能直接修改检查结果或创建豁免——此操作为只读提示。'
+  ].filter(Boolean).join('\n');
+}
 }

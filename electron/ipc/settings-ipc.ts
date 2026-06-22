@@ -74,10 +74,6 @@ const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
     toolCalling: true, structuredOutput: false, reasoning: false,
     longContext: true, local: false, maxContextTokens: 32000, costLevel: 'low'
   },
-  'ollama': {
-    toolCalling: false, structuredOutput: false, reasoning: false,
-    longContext: false, local: true, maxContextTokens: 4096, costLevel: 'low'
-  }
 };
 
 export function getModelCapability(modelId: string): ModelCapability {
@@ -179,13 +175,6 @@ const defaultModelConfigs: StoredModelConfig[] = [
     model: 'moonshot-v1-32k',
     apiKeyMasked: ''
   },
-  {
-    id: 'ollama',
-    provider: 'Ollama',
-    baseUrl: 'http://localhost:11434',
-    model: 'qwen2.5:7b',
-    apiKeyMasked: '本地服务'
-  }
 ];
 
 const defaultMcpServers: StoredMcpServerConfig[] = [
@@ -272,7 +261,7 @@ export async function getRuntimeModelConfig(modelId: string, taskType: RuntimeMo
   if (!model.encryptedApiKey) {
     throw new Error(
       `${model.provider} 尚未配置 API Key。请在设置 → 模型配置中添加 Key 后重试。` +
-      (model.id === 'ollama' ? ' 本地模型需先启动 Ollama 服务（ollama serve）。' : '')
+      ''
     );
   }
 

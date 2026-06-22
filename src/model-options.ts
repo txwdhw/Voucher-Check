@@ -13,7 +13,6 @@ export const MODEL_DISPLAY: Record<string, ModelDisplayInfo> = {
   'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'DeepSeek V4 Flash', color: '#6366F1', logo: 'D' },
   'glm':               { provider: '智谱',    shortName: '智谱 GLM-4',        color: '#2563EB', logo: 'G' },
   'kimi':              { provider: '月之暗面', shortName: 'Moonshot Kimi',    color: '#8B5CF6', logo: 'K' },
-  'ollama':            { provider: '本地',     shortName: '本地 Qwen 7B',     color: '#6B7280', logo: 'O' },
 };
 
 export const builtInModels: ModelConfig[] = [
@@ -22,7 +21,6 @@ export const builtInModels: ModelConfig[] = [
   { id: 'deepseek-v4-flash', provider: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
   { id: 'glm', provider: '智谱', baseUrl: 'https://open.bigmodel.cn', model: 'glm-4' },
   { id: 'kimi', provider: '月之暗面', baseUrl: 'https://api.moonshot.cn', model: 'moonshot-v1-32k' },
-  { id: 'ollama', provider: 'Ollama', baseUrl: 'http://localhost:11434', model: 'qwen2.5:7b' },
 ];
 
 export type ModelTaskType = 'short-chat' | 'report-summary' | 'audit-review' | 'complex-reasoning';
