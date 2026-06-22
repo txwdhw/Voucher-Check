@@ -190,7 +190,7 @@ const defaultModelConfigs: StoredModelConfig[] = [
     id: 'minimax',
     provider: 'MiniMax',
     baseUrl: 'https://api.minimax.chat/v1',
-    model: 'MiniMax-Text-01',
+    model: 'minimax-M3',
     apiKeyMasked: ''
   },
 ];

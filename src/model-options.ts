@@ -13,7 +13,7 @@ export const MODEL_DISPLAY: Record<string, ModelDisplayInfo> = {
   'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'DeepSeek V4 Flash', color: '#6366F1', logo: 'D' },
   'glm':               { provider: '智谱',    shortName: '智谱 GLM-4V（支持图片）', color: '#2563EB', logo: 'G' },
   'kimi':              { provider: '月之暗面', shortName: 'Moonshot Kimi',    color: '#8B5CF6', logo: 'K' },
-  'minimax':           { provider: 'MiniMax',  shortName: 'MiniMax（支持图片）', color: '#F97316', logo: 'M' },
+  'minimax':           { provider: 'MiniMax',  shortName: 'MiniMax M3（支持图片）', color: '#F97316', logo: 'M' },
 };
 
 export const builtInModels: ModelConfig[] = [
@@ -22,7 +22,7 @@ export const builtInModels: ModelConfig[] = [
   { id: 'deepseek-v4-flash', provider: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
   { id: 'glm', provider: '智谱', baseUrl: 'https://open.bigmodel.cn', model: 'glm-4v' },
   { id: 'kimi', provider: '月之暗面', baseUrl: 'https://api.moonshot.cn', model: 'moonshot-v1-32k' },
-  { id: 'minimax', provider: 'MiniMax', baseUrl: 'https://api.minimax.chat/v1', model: 'MiniMax-Text-01' },
+  { id: 'minimax', provider: 'MiniMax', baseUrl: 'https://api.minimax.chat/v1', model: 'minimax-M3' },
 ];
 
 export type ModelTaskType = 'short-chat' | 'report-summary' | 'audit-review' | 'complex-reasoning';
