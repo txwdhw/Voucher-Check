@@ -1,6 +1,6 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
-import { runAgentTool, TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
+import { TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 import { readFile } from 'fs/promises';
 
@@ -58,36 +58,12 @@ function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 export function registerLlmIpc(ipcMain: IpcMain) {
   // ── 非流式（保留兼容 + 函数调用 + 缓存）──
   ipcMain.handle('llm:ask', async (_event, params: AskModelParams): Promise<AskModelResult> => {
-    // 缓存检查（仅 short-chat 非客户模式）
-    if (params.taskType === 'short-chat' && !params.context?.clientName) {
-      const key = cacheKey(params);
-      const cached = responseCache.get(key);
-      if (cached && cached.expires > Date.now()) {
-        return { answer: cached.answer, modelId: params.modelId, model: 'cached' };
-      }
-    }
-
+    // 必须选择客户后才能对话
     if (!params.context?.clientName) {
-      const toolResult = await runAgentTool(params.prompt);
-      if (toolResult.handled) {
-        if (toolResult.synthesize) {
-          const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
-          const answer = await askModelWithRetry(runtimeModel, [
-            { role: 'system', content: '你是一个通用智能体。用户问题需要结合工具结果回答。请基于工具结果综合，不要编造工具结果中没有的事实；涉及网页或搜索结果时，保留关键链接。' },
-            ...buildHistoryMessages(params),
-            { role: 'user', content: [`用户问题：${params.prompt}`, `工具：${toolResult.toolName}`, `工具结果：\n${toolResult.answer}`].join('\n\n') }
-          ], 0.2);
-
-          return { answer, modelId: runtimeModel.id, model: `${runtimeModel.model}+${toolResult.toolName}` };
-        }
-        return { answer: toolResult.answer, modelId: `tool:${toolResult.toolName}`, model: toolResult.toolName };
-      }
+      return { answer: '请先在左侧选择或创建一个客户，然后在此客户的工作区中进行对话。', modelId: 'system', model: '' };
     }
 
-    // 设置财税工具上下文
-    if (params.context?.clientName) {
-      setTaxToolContext(buildTaxContext(params));
-    }
+    setTaxToolContext(buildTaxContext(params));
 
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
 
@@ -531,19 +507,7 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
 
 function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
   const ctx = params.context;
-
-  // 无客户上下文 → 通用模式
-  if (!ctx?.clientName) {
-    return [
-      '你是一个通用智能体，可以帮助用户完成写作、代码、分析、计划、解释、翻译、学习、办公等一般任务。',
-      '回答要直接、清楚、可执行。',
-      '如果用户的问题信息不足，先基于合理假设回答，并指出需要补充的信息。',
-      '不要把当前对话强行限定为凭证检查或财务场景。'
-    ].join('\n');
-  }
-
-  // ── 客户上下文 → 财税专家模式 ──
-  const industryLabel = formatIndustry(ctx.industry ?? '');
+  const industryLabel = formatIndustry(ctx?.industry ?? '');
   const taxpayerLabel = formatTaxpayerType(ctx.taxpayerType ?? '');
   const standardLabel = formatAccountingStandard(ctx.accountingStandard ?? '');
   const entityLabel = formatEntityType(ctx.entityType ?? '');

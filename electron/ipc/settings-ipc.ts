@@ -61,11 +61,13 @@ export interface LlmProvider {
 const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
   'deepseek-v4-pro': {
     toolCalling: true, structuredOutput: true, reasoning: true,
-    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'medium'
+    longContext: true, local: false, vision: false,
+    maxContextTokens: 128000, costLevel: 'medium'
   },
   'deepseek-v4-flash': {
     toolCalling: true, structuredOutput: true, reasoning: false,
-    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'low'
+    longContext: true, local: false, vision: false,
+    maxContextTokens: 128000, costLevel: 'low'
   },
   'glm': {
     toolCalling: true, structuredOutput: true, reasoning: true,
@@ -74,7 +76,8 @@ const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
   },
   'kimi': {
     toolCalling: true, structuredOutput: false, reasoning: false,
-    longContext: true, local: false, maxContextTokens: 32000, costLevel: 'low'
+    longContext: true, local: false, vision: false,
+    maxContextTokens: 32000, costLevel: 'low'
   },
 };
 

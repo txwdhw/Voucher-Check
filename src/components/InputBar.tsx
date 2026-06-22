@@ -12,14 +12,12 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const {
     clients,
     activeClientId,
-    activeGeneralConversationId,
     workspaceRoot,
     workspaceData,
     industry,
     isRunning,
     activeModelId,
     setActiveModelId,
-    startGeneralConversation,
     setFiles,
     addMessage,
     updateMessage,
@@ -37,17 +35,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const addArtifact = useArtifactStore((state) => state.addArtifact);
   const clearArtifacts = useArtifactStore((state) => state.clearArtifacts);
 
-  function ensureConversationScope() {
-    if (activeClientId) {
-      return activeClientId;
-    }
-    if (activeGeneralConversationId) {
-      return activeGeneralConversationId;
-    }
-    if (!activeClientId && !activeGeneralConversationId) {
-      return startGeneralConversation();
-    }
-    return null;
+  function ensureClientSelected() {
+    return Boolean(activeClientId);
   }
 
   // 全局粘贴监听（兜底）
@@ -77,7 +66,6 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
     event.preventDefault();
-    ensureConversationScope();
     focusTextareaSoon();
   }
 
@@ -171,7 +159,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    const scopeId = ensureConversationScope();
+    const scopeId = activeClientId;
+    if (!scopeId) return;
 
     const displayText = text || (hasImages ? `[发送了 ${images.length} 张图片]` : '');
     const userMessage = {
@@ -526,7 +515,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             value={draft}
             rows={2}
             placeholder={'输入问题，或发送「凭证分析」开始检查…也可粘贴发票/回单图片'}
-            onFocus={ensureConversationScope}
+            onFocus={() => {}}
             onPaste={handlePaste}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {

@@ -83,7 +83,6 @@ export function WorkspaceSidebar({
     workspaceData,
     setWorkspaceRoot,
     setActiveClient,
-    startGeneralConversation,
     setActiveGeneralConversation,
     renameGeneralConversation,
     deleteGeneralConversation,
@@ -489,22 +488,14 @@ export function WorkspaceSidebar({
       </div>
 
       <div className="sidebar-actions">
-        <button className="sidebar-action" onClick={startGeneralConversation}>
-          <span>+</span>
-          新建对话
-        </button>
         <button className="sidebar-action secondary" onClick={() => setIsCreating(true)}>
           <span>▣</span>
           新增客户
         </button>
       </div>
 
-      <button className="sidebar-title collapsible-title" onClick={() => setGeneralOpen((value) => !value)}>
-        <span>通用对话 ({generalConversations.length})</span>
-        <em>{generalOpen ? '⌃' : '⌄'}</em>
-      </button>
       {generalOpen ? (
-        <nav className="conversation-list" aria-label="通用对话">
+        <nav className="conversation-list" aria-label="历史对话">
           {visibleGeneralConversations.map((conversation) => (
             <div
               className={`conversation-item ${
