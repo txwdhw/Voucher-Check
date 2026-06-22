@@ -256,6 +256,28 @@ export function installMockApi() {
         model
       };
     },
+    askModelStream(
+      _params: AskModelParams,
+      onChunk: (chunk: string) => void,
+      onDone: (result: AskModelResult) => void,
+      _onError: (error: string) => void
+    ): () => void {
+      const mockAnswer = '这是浏览器预览模式的流式模拟。桌面版会实时流式输出大模型回复。';
+      let index = 0;
+      const timer = setInterval(() => {
+        if (index < mockAnswer.length) {
+          onChunk(mockAnswer[index]);
+          index++;
+        } else {
+          clearInterval(timer);
+          onDone({ answer: mockAnswer, modelId: 'deepseek-v4-pro', model: 'deepseek-v4-pro' });
+        }
+      }, 30);
+      return () => clearInterval(timer);
+    },
+    async cancelModelStream(): Promise<{ ok: boolean }> {
+      return { ok: true };
+    },
     async getLicenseStatus(): Promise<LicenseStatus> {
       return { activated: true, licenseType: 'development', deviceLimit: 1, activatedDevices: 1 };
     },

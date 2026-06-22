@@ -97,6 +97,7 @@ interface ChatState {
   setFiles: (files: FileInfo[]) => void;
   setIndustry: (industry: string) => void;
   addMessage: (message: ChatMessage) => void;
+  updateMessage: (messageId: string, content: string) => void;
   setProgress: (progress: EngineProgress | null) => void;
   setReport: (report: CheckReport) => void;
   updateFindingStatus: (findingId: string, status: FindingStatus, note?: string) => void;
@@ -494,6 +495,33 @@ export const useChatStore = create<ChatState>()(
               }
             },
             clients: touchActiveClient(state.clients, state.activeClientId)
+          };
+        }),
+
+      updateMessage: (messageId, content) =>
+        set((state) => {
+          const update = (msgs: ChatMessage[]) =>
+            msgs.map((m) => (m.id === messageId ? { ...m, content } : m));
+          if (!state.activeClientId) {
+            const conversation =
+              state.generalConversations.find((item) => item.id === state.activeGeneralConversationId) ??
+              state.generalConversations[0];
+            if (!conversation) return { messages: update(state.messages) };
+            const updatedMessages = update(conversation.messages);
+            const updatedConversation = { ...conversation, messages: updatedMessages, updatedAt: new Date().toISOString() };
+            return {
+              messages: updatedMessages,
+              generalMessages: updatedMessages,
+              generalConversations: state.generalConversations.map((c) =>
+                c.id === conversation.id ? updatedConversation : c
+              )
+            };
+          }
+          const data = getActiveWorkspaceData(state);
+          const updatedMessages = update(data.messages);
+          return {
+            messages: updatedMessages,
+            workspaceData: { ...state.workspaceData, [state.activeClientId]: { ...data, messages: updatedMessages } }
           };
         }),
 

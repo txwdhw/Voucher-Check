@@ -87,6 +87,53 @@ const voucherAI = {
   askModel(params: AskModelParams): Promise<AskModelResult> {
     return ipcRenderer.invoke('llm:ask', params);
   },
+  askModelStream(
+    params: AskModelParams,
+    onChunk: (chunk: string) => void,
+    onDone: (result: AskModelResult) => void,
+    onError: (error: string) => void
+  ): () => void {
+    const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    const chunkHandler = (_event: any, data: { streamId: string; content: string }) => {
+      if (data.streamId === streamId) onChunk(data.content);
+    };
+    const doneHandler = (_event: any, data: { streamId: string }) => {
+      if (data.streamId !== streamId) return;
+      cleanup();
+      onDone({ answer: '', modelId: params.modelId, model: '' });
+    };
+    const errorHandler = (_event: any, data: { streamId: string; error: string }) => {
+      if (data.streamId !== streamId) return;
+      cleanup();
+      onError(data.error);
+    };
+
+    ipcRenderer.on('llm:stream-chunk', chunkHandler);
+    ipcRenderer.on('llm:stream-end', doneHandler);
+    ipcRenderer.on('llm:stream-error', errorHandler);
+
+    ipcRenderer.invoke('llm:ask-stream', params).then((result: AskModelResult) => {
+      if (result.answer) {
+        cleanup();
+        onDone(result);
+      }
+    }).catch((err: Error) => {
+      cleanup();
+      onError(err.message);
+    });
+
+    function cleanup() {
+      ipcRenderer.removeListener('llm:stream-chunk', chunkHandler);
+      ipcRenderer.removeListener('llm:stream-end', doneHandler);
+      ipcRenderer.removeListener('llm:stream-error', errorHandler);
+    }
+
+    return cleanup;
+  },
+  cancelModelStream(): Promise<{ ok: boolean }> {
+    return ipcRenderer.invoke('llm:cancel-stream');
+  },
   // ===== License =====
   getLicenseStatus(): Promise<LicenseStatus> {
     return ipcRenderer.invoke('license:status');

@@ -47,6 +47,13 @@ interface VoucherAIContext {
   saveModelConfig(config: ModelConfig): Promise<{ ok: true }>;
   saveMcpServerConfig(config: McpServerConfig): Promise<{ ok: true }>;
   askModel(params: AskModelParams): Promise<AskModelResult>;
+  askModelStream(
+    params: AskModelParams,
+    onChunk: (chunk: string) => void,
+    onDone: (result: AskModelResult) => void,
+    onError: (error: string) => void
+  ): () => void;
+  cancelModelStream(): Promise<{ ok: boolean }>;
   getLicenseStatus(): Promise<LicenseStatus>;
   activateLicense(key: string): Promise<LicenseStatus>;
   ruleList(): Promise<import('../src/types/api').RuleListResult>;

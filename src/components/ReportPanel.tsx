@@ -14,6 +14,9 @@ const severityLabels: Record<Severity, string> = {
 export function ReportPanel() {
   const report = useChatStore((state) => state.activeReport);
   const activeClientId = useChatStore((state) => state.activeClientId);
+  const activeClient = useChatStore((state) =>
+    state.clients.find((c) => c.id === state.activeClientId) ?? null
+  );
   const activeGeneralConversationId = useChatStore((state) => state.activeGeneralConversationId);
   const [isArtifactSectionOpen, setIsArtifactSectionOpen] = useState(true);
   const [isVoucherReportOpen, setIsVoucherReportOpen] = useState(true);
@@ -318,11 +321,58 @@ function FindingCard({
 }) {
   const [isEvidenceOpen, setIsEvidenceOpen] = useState(false);
   const [isAiExplanationOpen, setIsAiExplanationOpen] = useState(false);
+  const [isDeepAnalysisOpen, setIsDeepAnalysisOpen] = useState(false);
+  const [deepAnalysisLoading, setDeepAnalysisLoading] = useState(false);
+  const [deepAnalysisContent, setDeepAnalysisContent] = useState('');
   const [isWaiverOpen, setIsWaiverOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [operator, setOperator] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const currentModelId = useChatStore((s) => s.activeModelId);
+  const clientForAnalysis = useChatStore((s) =>
+    s.clients.find((c) => c.id === s.activeClientId) ?? null
+  );
+
+  async function runDeepAnalysis() {
+    if (deepAnalysisLoading) return;
+    setDeepAnalysisLoading(true);
+    setDeepAnalysisContent('');
+    setIsDeepAnalysisOpen(true);
+    try {
+      const findingData = [
+        `规则：${finding.rule_id} ${finding.rule_name}`,
+        `严重程度：${finding.severity}`,
+        `凭证号：${finding.voucher_no ?? '-'}`,
+        `凭证日期：${finding.voucher_date ?? '-'}`,
+        `科目：${finding.account_name ?? '-'}`,
+        `金额：${finding.amount ?? '-'}`,
+        `证据：${(finding.evidence ?? []).join('；')}`,
+        `计算过程：${finding.calculation ?? '-'}`,
+        `规则建议：${finding.recommendation ?? '-'}`,
+      ].join('\n');
+
+      const prompt = `以下是一条凭证检查发现的问题，请做深度分析：\n\n${findingData}\n\n请从以下角度分析（严格基于以上数据，不得编造任何事实）：\n1. 问题本质：为什么规则引擎会标记这个问题？背后的会计逻辑是什么？\n2. 业务场景：什么情况下会出现这类问题？请给出1-2个真实业务例子。\n3. 改进分录：如果需要修正，应如何做账（借什么/贷什么），金额如何确定。\n4. 风险提示：如果不处理这个问题，可能导致什么后果（税务/审计/内控角度）。\n\n请用中文回答，条理清晰，每条不超过150字。`;
+
+      const result = await window.voucherAI.askModel({
+        modelId: currentModelId,
+        taskType: 'audit-review',
+        prompt,
+        history: [],
+        context: {
+          clientName: clientForAnalysis?.name,
+          industry: clientForAnalysis?.industry,
+          taxpayerType: clientForAnalysis?.taxpayerType,
+          accountingStandard: clientForAnalysis?.accountingStandard,
+        }
+      });
+      setDeepAnalysisContent(result.answer);
+    } catch (err) {
+      setDeepAnalysisContent(`分析失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setDeepAnalysisLoading(false);
+    }
+  }
 
   const handled = ['confirmed', 'ignored', 'waived'].includes(finding.status);
 
@@ -432,6 +482,23 @@ function FindingCard({
             {isAiExplanationOpen ? '收起解释' : 'AI 解读'}
           </button>
         ) : null}
+        <button
+          type="button"
+          className={`finding-action-button ${deepAnalysisLoading ? 'loading' : ''}`}
+          disabled={deepAnalysisLoading}
+          onClick={() => (isDeepAnalysisOpen ? setIsDeepAnalysisOpen(false) : runDeepAnalysis())}
+        >
+          {deepAnalysisLoading ? '分析中…' : isDeepAnalysisOpen ? '收起深度分析' : '🤖 AI 深度分析'}
+        </button>
+        {isDeepAnalysisOpen && deepAnalysisContent ? (
+          <button
+            type="button"
+            className="finding-action-button subtle"
+            onClick={() => { setDeepAnalysisContent(''); setDeepAnalysisLoading(false); }}
+          >
+            清除
+          </button>
+        ) : null}
       </div>
       {handled && finding.handled_at ? (
         <div className="finding-handled-at">处理时间 {new Date(finding.handled_at).toLocaleString()}</div>
@@ -461,6 +528,24 @@ function FindingCard({
           ) : (
             <small className="ai-disclaimer template-based">此解释由规则模板生成，未涉及 AI 自由创作</small>
           )}
+        </div>
+      ) : null}
+      {isDeepAnalysisOpen ? (
+        <div className="finding-ai-explanation deep-analysis">
+          <div className="ai-explanation-headline">
+            <span className="ai-badge">🧠 AI 深度分析</span>
+            <strong>由大模型实时生成</strong>
+          </div>
+          <div className="ai-explanation-body">
+            {deepAnalysisLoading ? (
+              <p className="deep-analysis-loading">⏳ 正在调用 AI 进行分析…</p>
+            ) : deepAnalysisContent ? (
+              <div style={{ whiteSpace: 'pre-wrap' }}>{deepAnalysisContent}</div>
+            ) : null}
+          </div>
+          {deepAnalysisContent ? (
+            <small className="ai-disclaimer">⚠ 以上分析由 AI 实时生成，请以人工复核为准。AI 可能基于凭证数据进行推理，但最终判断应由专业会计人员做出。</small>
+          ) : null}
         </div>
       ) : null}
       {isWaiverOpen ? (

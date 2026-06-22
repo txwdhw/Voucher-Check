@@ -20,6 +20,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     startGeneralConversation,
     setFiles,
     addMessage,
+    updateMessage,
     messages,
     setReport,
     setRunning,
@@ -151,44 +152,57 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
     setRunning(true);
+
+    // 先插入占位消息用于流式更新
+    const msgId = crypto.randomUUID();
+    addMessage({ id: msgId, role: 'assistant', content: '' });
+
     try {
-      const result = await window.voucherAI.askModel({
-        modelId: activeModelId,
-        taskType,
-        prompt: text,
-        history,
-        context: {
-          clientName: activeClient?.name,
-          period: activeClient?.period,
-          industry,
-          taxpayerType: activeClient?.taxpayerType,
-          accountingStandard: activeClient?.accountingStandard,
-          report: activeReport
-        }
-      });
-      const finalAnswer = stripThinkingContent(result.answer);
-      const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
-      if (artifact) {
-        addArtifact(artifact);
-        addMessage({
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: buildArtifactChatReceipt(artifact.title, artifact.type)
-        });
-        return;
-      }
-      addMessage({
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: finalAnswer
+      await new Promise<void>((resolve, reject) => {
+        let fullContent = '';
+        const cleanup = window.voucherAI.askModelStream(
+          {
+            modelId: activeModelId,
+            taskType,
+            prompt: text,
+            history,
+            context: {
+              clientName: activeClient?.name,
+              period: activeClient?.period,
+              industry,
+              taxpayerType: activeClient?.taxpayerType,
+              accountingStandard: activeClient?.accountingStandard,
+              entityType: activeClient?.entityType,
+              report: activeReport
+            }
+          },
+          (chunk) => {
+            fullContent += chunk;
+            updateMessage(msgId, fullContent);
+          },
+          (result) => {
+            const finalAnswer = stripThinkingContent(fullContent || result.answer);
+            updateMessage(msgId, finalAnswer);
+            // 检查是否应转为产出文档
+            const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
+            if (artifact) {
+              addArtifact(artifact);
+              updateMessage(msgId, buildArtifactChatReceipt(artifact.title, artifact.type));
+            }
+            setRunning(false);
+            resolve();
+          },
+          (error) => {
+            updateMessage(msgId, `模型调用失败：${error}`);
+            setRunning(false);
+            resolve(); // 不 reject，让用户看到错误
+          }
+        );
+        // 保存 cleanup 用于可能的取消
+        setRunning(false); // streaming manages its own lifecycle
       });
     } catch (error) {
-      addMessage({
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: `模型调用失败：${error instanceof Error ? error.message : String(error)}`
-      });
-    } finally {
+      updateMessage(msgId, `模型调用失败：${error instanceof Error ? error.message : String(error)}`);
       setRunning(false);
     }
   }

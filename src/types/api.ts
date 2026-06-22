@@ -180,6 +180,7 @@ export interface AskModelParams {
     industry?: string;
     taxpayerType?: string;
     accountingStandard?: string;
+    entityType?: string;
     report?: CheckReport | null;
   };
 }
