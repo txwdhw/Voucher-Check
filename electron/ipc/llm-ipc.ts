@@ -2,6 +2,7 @@ import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
 import { runAgentTool, TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
+import { readFile } from 'fs/promises';
 
 type TextContent = { type: 'text'; text: string };
 type ImageContent = { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
@@ -110,7 +111,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     if (params.images?.length) {
       for (const img of params.images) {
         if (img.startsWith('file://')) {
-          try { const fs = await import('fs/promises'); const data = await fs.readFile(img.replace('file://', ''), 'utf-8'); askImageUrls.push(data); } catch { /* skip */ }
+          try { const data = await readFile(img.replace('file://', ''), 'utf-8'); askImageUrls.push(data); } catch { /* skip */ }
         } else if (img.startsWith('data:')) {
           askImageUrls.push(img);
         }
@@ -154,18 +155,17 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       }
       const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
 
-      // 从临时文件读取图片（大 base64 可能被 IPC 截断）
+      // 从临时文件读取图片
       const imageUrls: string[] = [];
       if (params.images?.length) {
         for (const img of params.images) {
           if (img.startsWith('file://')) {
             try {
-              const fs = await import('fs/promises');
-              const data = await fs.readFile(img.replace('file://', ''), 'utf-8');
+              const data = await readFile(img.replace('file://', ''), 'utf-8');
               imageUrls.push(data);
             } catch { /* skip unreadable image */ }
           } else if (img.startsWith('data:')) {
-            imageUrls.push(img); // 直接是 data URL
+            imageUrls.push(img);
           }
         }
       }
