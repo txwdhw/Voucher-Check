@@ -36,6 +36,7 @@ export interface ModelCapability {
   reasoning: boolean;
   longContext: boolean;
   local: boolean;
+  vision: boolean;
   maxContextTokens: number;
   costLevel: 'low' | 'medium' | 'high';
 }
@@ -68,7 +69,8 @@ const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
   },
   'glm': {
     toolCalling: true, structuredOutput: true, reasoning: true,
-    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'low'
+    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'low',
+    vision: true
   },
   'kimi': {
     toolCalling: true, structuredOutput: false, reasoning: false,
@@ -79,7 +81,8 @@ const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
 export function getModelCapability(modelId: string): ModelCapability {
   return PROVIDER_CAPABILITIES[modelId] ?? {
     toolCalling: false, structuredOutput: false, reasoning: false,
-    longContext: false, local: false, maxContextTokens: 32000, costLevel: 'medium'
+    longContext: false, local: false, vision: false,
+    maxContextTokens: 32000, costLevel: 'medium'
   };
 }
 
@@ -165,7 +168,7 @@ const defaultModelConfigs: StoredModelConfig[] = [
     id: 'glm',
     provider: '智谱 GLM',
     baseUrl: 'https://open.bigmodel.cn',
-    model: 'glm-4',
+    model: 'glm-4v',
     apiKeyMasked: ''
   },
   {

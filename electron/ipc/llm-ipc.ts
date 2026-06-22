@@ -91,6 +91,14 @@ export function registerLlmIpc(ipcMain: IpcMain) {
 
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
 
+    // 检查图片支持
+    if (params.images?.length) {
+      const cap = getModelCapability(runtimeModel.id);
+      if (!cap.vision) {
+        return { answer: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到智谱 GLM（支持图片），或在设置中添加支持视觉的模型。`, modelId: runtimeModel.id, model: runtimeModel.model };
+      }
+    }
+
     // 语义检索 finding（异步，有报告时启用）
     let semanticIndices: number[] | undefined;
     if (params.context?.report?.findings?.length) {
@@ -144,9 +152,18 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
-      console.log('[llm:stream] images received:', params.images?.length ?? 0);
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
+
+      // 检查图片支持
+      if (params.images?.length) {
+        const cap = getModelCapability(runtimeModel.id);
+        if (!cap.vision) {
+          sender.send('llm:stream-error', { streamId, error: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到智谱 GLM（支持图片），或在设置中添加支持视觉的模型。` });
+          return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
+        }
+      }
+
       const temperature = params.context?.clientName ? 0.1 : 0.3;
 
       let semanticIndices: number[] | undefined;
