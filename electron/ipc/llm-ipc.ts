@@ -509,9 +509,9 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
 function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
   const ctx = params.context;
   const industryLabel = formatIndustry(ctx?.industry ?? '');
-  const taxpayerLabel = formatTaxpayerType(ctx.taxpayerType ?? '');
-  const standardLabel = formatAccountingStandard(ctx.accountingStandard ?? '');
-  const entityLabel = formatEntityType(ctx.entityType ?? '');
+  const taxpayerLabel = formatTaxpayerType(ctx?.taxpayerType ?? '');
+  const standardLabel = formatAccountingStandard(ctx?.accountingStandard ?? '');
+  const entityLabel = formatEntityType(ctx?.entityType ?? '');
 
   const systemPrompt = [
     `你是一名资深中国财税专家，拥有注册会计师和税务师资质，目前正在协助${industryLabel}行业的客户进行账务复核。`,
@@ -521,8 +521,8 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
     `- 纳税人类型：${taxpayerLabel}`,
     `- 会计准则：${standardLabel}`,
     entityLabel ? `- 实体类型：${entityLabel}` : '',
-    `- 客户名称：${ctx.clientName}`,
-    ctx.period ? `- 检查期间：${ctx.period}` : '',
+    `- 客户名称：${ctx?.clientName ?? ''}`,
+    ctx?.period ? `- 检查期间：${ctx.period}` : '',
     '',
     '## 回答原则',
     '1. **基于证据**：涉及凭证检查、风险、复核时，必须以本地规则引擎报告为事实基础，不得自行编造凭证号、科目、金额或审计结论。',
