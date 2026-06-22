@@ -278,6 +278,9 @@ export function installMockApi() {
     async cancelModelStream(): Promise<{ ok: boolean }> {
       return { ok: true };
     },
+    async writeTempImage(_dataUrl: string): Promise<string> {
+      return `file:///tmp/mock-image-${Date.now()}.txt`;
+    },
     async getLicenseStatus(): Promise<LicenseStatus> {
       return { activated: true, licenseType: 'development', deviceLimit: 1, activatedDevices: 1 };
     },

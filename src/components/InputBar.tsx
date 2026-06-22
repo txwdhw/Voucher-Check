@@ -50,6 +50,23 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     return null;
   }
 
+  // 全局粘贴监听（兜底）
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          event.preventDefault();
+          const file = item.getAsFile();
+          if (file) readImageAsBase64(file);
+        }
+      }
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
   function focusTextareaSoon() {
     window.setTimeout(() => textareaRef.current?.focus(), 0);
   }
@@ -117,7 +134,9 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     if (!items) return;
     for (const item of items) {
       if (item.type.startsWith('image/')) {
+        event.preventDefault();
         const file = item.getAsFile();
+        console.log('[paste] image detected:', item.type, 'size:', file?.size);
         if (file) readImageAsBase64(file);
       }
     }
@@ -164,7 +183,11 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
     addMessage(userMessage);
     setDraft('');
-    const currentImages = [...images];
+    // 将图片写入临时文件，避免 IPC 传输大 base64 数据丢失
+    const imagePaths: string[] = [];
+    for (const img of images) {
+      try { imagePaths.push(await window.voucherAI.writeTempImage(img)); } catch { /* skip */ }
+    }
     setImages([]);
 
     if (isClearConversationIntent(text)) {
@@ -187,7 +210,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    await askModel(text, conversationHistory, scopeId, currentImages);
+    await askModel(text, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
   }
 
   async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null, modelImages?: string[]) {
@@ -498,15 +521,13 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         ) : null}
         <div className="compose-row">
           <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={handleImageUpload} />
-          <button type="button" className="image-upload-btn" title="添加图片" onClick={() => fileInputRef.current?.click()}>
-            🖼
-          </button>
           <textarea
             ref={textareaRef}
             value={draft}
             rows={2}
             placeholder={'输入问题，或发送「凭证分析」开始检查…也可粘贴发票/回单图片'}
             onFocus={ensureConversationScope}
+            onPaste={handlePaste}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey) {
@@ -521,22 +542,13 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           <div className="compose-tools">
             <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M8.5 12.5L14.8 6.2a3.2 3.2 0 014.5 4.5l-8.1 8.1a5 5 0 01-7.1-7.1l8.4-8.4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                />
-                <path
-                  d="M10.2 14.2l6.4-6.4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                />
+                <path d="M8.5 12.5L14.8 6.2a3.2 3.2 0 014.5 4.5l-8.1 8.1a5 5 0 01-7.1-7.1l8.4-8.4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"/>
+                <path d="M10.2 14.2l6.4-6.4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"/>
+              </svg>
+            </button>
+            <button className="mini-button" title="添加截图或图片" onClick={() => fileInputRef.current?.click()}>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
               </svg>
             </button>
             <button className="send-icon-button" title="发送" disabled={!draft.trim() || isRunning} onClick={() => void sendMessage()}>

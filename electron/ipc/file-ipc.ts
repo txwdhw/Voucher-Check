@@ -117,6 +117,15 @@ export function registerFileIpc(ipcMain: IpcMain) {
     }
   );
 
+  ipcMain.handle('files:write-temp-image', async (_event, dataUrl: string): Promise<string> => {
+    const tmpDir = path.join(app.getPath('temp'), 'voucher-ai-images');
+    await fs.mkdir(tmpDir, { recursive: true });
+    const fileName = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.txt`;
+    const filePath = path.join(tmpDir, fileName);
+    await fs.writeFile(filePath, dataUrl, 'utf-8');
+    return `file://${filePath}`;
+  });
+
   ipcMain.handle('files:open-path', async (_event, targetPath: string): Promise<OpenPathResult> => {
     if (!targetPath) {
       return { ok: false, message: '没有可打开的路径。' };

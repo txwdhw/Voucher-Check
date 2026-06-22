@@ -54,6 +54,7 @@ interface VoucherAIContext {
     onError: (error: string) => void
   ): () => void;
   cancelModelStream(): Promise<{ ok: boolean }>;
+  writeTempImage(dataUrl: string): Promise<string>;
   getLicenseStatus(): Promise<LicenseStatus>;
   activateLicense(key: string): Promise<LicenseStatus>;
   ruleList(): Promise<import('../src/types/api').RuleListResult>;

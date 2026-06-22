@@ -601,6 +601,7 @@ export type TaxToolContext = {
     rule_id: string; rule_name: string; severity: string;
     voucher_no?: string; account_name?: string;
     evidence?: string[]; recommendation?: string;
+    status?: string; finding_id?: string;
   }>;
   voucherLines?: Array<{
     voucher_no: string; account_name: string;
@@ -799,10 +800,10 @@ function calculateTax(taxType: string, amount: number, rate?: string): string {
       return `企业所得税估算（25%法定税率）：\n应纳税所得额 = ${amt.toFixed(2)} 元\n应缴所得税 = ${amt.toFixed(2)} × 25% = ${tax25.toFixed(2)} 元\n\n实际税率取决于企业类型：\n- 一般企业：25%\n- 小型微利企业：≤100万部分 5%，100-300万部分 10%\n- 高新技术企业：15%\n\n此为估算，实际应以汇算清缴为准。`;
     }
     case 'surtax': {
-      const城建税 = amt * 0.07;
-      const教育费 = amt * 0.03;
-      const地方教育 = amt * 0.02;
-      return `附加税估算（以实缴增值税 ${amt.toFixed(2)} 为基数，市区7%城建税）：\n城建税 = ${amt.toFixed(2)} × 7% = ${城建税.toFixed(2)}\n教育费附加 = ${amt.toFixed(2)} × 3% = ${教育费.toFixed(2)}\n地方教育附加 = ${amt.toFixed(2)} × 2% = ${地方教育.toFixed(2)}\n合计 = ${(城建税+教育费+地方教育).toFixed(2)} 元`;
+      const cjTax = amt * 0.07;
+      const jyTax = amt * 0.03;
+      const dfTax = amt * 0.02;
+      return `附加税估算（以实缴增值税 ${amt.toFixed(2)} 为基数，市区7%城建税）：\n城建税 = ${amt.toFixed(2)} × 7% = ${cjTax.toFixed(2)}\n教育费附加 = ${amt.toFixed(2)} × 3% = ${jyTax.toFixed(2)}\n地方教育附加 = ${amt.toFixed(2)} × 2% = ${dfTax.toFixed(2)}\n合计 = ${(cjTax + jyTax + dfTax).toFixed(2)} 元`;
     }
     default:
       return `未知税种：${taxType}。支持的类型：vat（增值税）、income_tax（企业所得税）、surtax（附加税）。`;
@@ -927,5 +928,4 @@ function createExemptionRequest(findingId: string, reason: string, operator?: st
     '',
     '请在应用界面中确认此豁免。AI 不能直接修改检查结果或创建豁免——此操作为只读提示。'
   ].filter(Boolean).join('\n');
-}
 }

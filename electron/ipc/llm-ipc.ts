@@ -105,8 +105,20 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const systemPrompt = buildSystemPrompt(params, auditCtx);
     const userPrompt = buildUserPrompt(params, auditCtx);
 
-    const userContent: MessageContent = params.images?.length
-      ? [{ type: 'text', text: userPrompt }, ...params.images.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+    // 从临时文件读取图片
+    const askImageUrls: string[] = [];
+    if (params.images?.length) {
+      for (const img of params.images) {
+        if (img.startsWith('file://')) {
+          try { const fs = await import('fs/promises'); const data = await fs.readFile(img.replace('file://', ''), 'utf-8'); askImageUrls.push(data); } catch { /* skip */ }
+        } else if (img.startsWith('data:')) {
+          askImageUrls.push(img);
+        }
+      }
+    }
+
+    const userContent: MessageContent = askImageUrls.length
+      ? [{ type: 'text', text: userPrompt }, ...askImageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
       : userPrompt;
 
     const messages: ChatMessage[] = [
@@ -131,6 +143,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
+      console.log('[llm:stream] images received:', params.images?.length ?? 0);
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const temperature = params.context?.clientName ? 0.1 : 0.3;
@@ -141,9 +154,25 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       }
       const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
 
+      // 从临时文件读取图片（大 base64 可能被 IPC 截断）
+      const imageUrls: string[] = [];
+      if (params.images?.length) {
+        for (const img of params.images) {
+          if (img.startsWith('file://')) {
+            try {
+              const fs = await import('fs/promises');
+              const data = await fs.readFile(img.replace('file://', ''), 'utf-8');
+              imageUrls.push(data);
+            } catch { /* skip unreadable image */ }
+          } else if (img.startsWith('data:')) {
+            imageUrls.push(img); // 直接是 data URL
+          }
+        }
+      }
+
       const streamUserPrompt = buildUserPrompt(params, auditCtx);
-      const streamUserContent: MessageContent = params.images?.length
-        ? [{ type: 'text', text: streamUserPrompt }, ...params.images.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+      const streamUserContent: MessageContent = imageUrls.length
+        ? [{ type: 'text', text: streamUserPrompt }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
         : streamUserPrompt;
 
       const messages: ChatMessage[] = [
@@ -175,7 +204,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
       }
 
-      sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model });
+      sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model, imageCount: params.images?.length ?? 0 });
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -502,7 +531,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
   const standardLabel = formatAccountingStandard(ctx.accountingStandard ?? '');
   const entityLabel = formatEntityType(ctx.entityType ?? '');
 
-  return [
+  const systemPrompt = [
     `你是一名资深中国财税专家，拥有注册会计师和税务师资质，目前正在协助${industryLabel}行业的客户进行账务复核。`,
     '',
     `## 客户背景`,
@@ -709,7 +738,7 @@ async function semanticSearchFindings(
     );
     const data = await response.json().catch(() => ({}));
     const text = data.choices?.[0]?.message?.content?.trim() ?? '';
-    const indices = text.match(/\d+/g)?.map(Number).filter(n => n >= 0 && n < findings.length) ?? [];
+    const indices: number[] = text.match(/\d+/g)?.map(Number).filter((n: number) => n >= 0 && n < findings.length) ?? [];
     if (data.usage) logUsage(runtimeModel.model, data.usage, calcCost(runtimeModel.model, data.usage));
     return indices.slice(0, 10);
   } catch {

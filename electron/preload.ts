@@ -134,6 +134,9 @@ const voucherAI = {
   cancelModelStream(): Promise<{ ok: boolean }> {
     return ipcRenderer.invoke('llm:cancel-stream');
   },
+  writeTempImage(dataUrl: string): Promise<string> {
+    return ipcRenderer.invoke('files:write-temp-image', dataUrl);
+  },
   // ===== License =====
   getLicenseStatus(): Promise<LicenseStatus> {
     return ipcRenderer.invoke('license:status');

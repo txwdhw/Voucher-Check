@@ -81,6 +81,9 @@ const voucherAI = {
   cancelModelStream() {
     return ipcRenderer.invoke('llm:cancel-stream');
   },
+  writeTempImage(dataUrl) {
+    return ipcRenderer.invoke('files:write-temp-image', dataUrl);
+  },
   getLicenseStatus() {
     return ipcRenderer.invoke('license:status');
   },
