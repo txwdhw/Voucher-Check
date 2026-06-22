@@ -1,16 +1,31 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
-import { runAgentTool } from '../services/agent-tools.js';
+import { runAgentTool, TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, type RuntimeModelConfig } from './settings-ipc.js';
 
-type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_call_id?: string };
 type ChatResponse = {
   choices?: Array<{
-    message?: { content?: string };
+    message?: { content?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
     delta?: { content?: string };
   }>;
   error?: { message?: string };
 };
+
+// ── 简单 token 估算（中文 ~1.5 字/token）──
+function estimateTokens(text: string): number {
+  const chinese = (text.match(/[一-鿿]/g) ?? []).length;
+  const other = text.length - chinese;
+  return Math.ceil(chinese / 1.5 + other / 4);
+}
+
+// ── 响应缓存 ──
+const responseCache = new Map<string, { answer: string; expires: number }>();
+const CACHE_TTL = 5 * 60 * 1000; // 5 分钟
+
+function cacheKey(params: AskModelParams): string {
+  return `${params.modelId}|${params.taskType}|${params.prompt}|${params.context?.clientName ?? ''}`;
+}
 
 // ── 模型回退链 ──
 const FALLBACK_CHAIN = ['deepseek-v4-pro', 'deepseek-v4-flash', 'glm', 'kimi'];
@@ -18,39 +33,52 @@ const FALLBACK_CHAIN = ['deepseek-v4-pro', 'deepseek-v4-flash', 'glm', 'kimi'];
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
 export function registerLlmIpc(ipcMain: IpcMain) {
-  // ── 非流式（保留兼容）──
+  // ── 非流式（保留兼容 + 函数调用 + 缓存）──
   ipcMain.handle('llm:ask', async (_event, params: AskModelParams): Promise<AskModelResult> => {
+    // 缓存检查（仅 short-chat 非客户模式）
+    if (params.taskType === 'short-chat' && !params.context?.clientName) {
+      const key = cacheKey(params);
+      const cached = responseCache.get(key);
+      if (cached && cached.expires > Date.now()) {
+        return { answer: cached.answer, modelId: params.modelId, model: 'cached' };
+      }
+    }
+
     if (!params.context?.clientName) {
       const toolResult = await runAgentTool(params.prompt);
       if (toolResult.handled) {
         if (toolResult.synthesize) {
           const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
           const answer = await askModelWithRetry(runtimeModel, [
-            {
-              role: 'system',
-              content:
-                '你是一个通用智能体。用户问题需要结合工具结果回答。请基于工具结果综合，不要编造工具结果中没有的事实；涉及网页或搜索结果时，保留关键链接。'
-            },
+            { role: 'system', content: '你是一个通用智能体。用户问题需要结合工具结果回答。请基于工具结果综合，不要编造工具结果中没有的事实；涉及网页或搜索结果时，保留关键链接。' },
             ...buildHistoryMessages(params),
-            {
-              role: 'user',
-              content: [`用户问题：${params.prompt}`, `工具：${toolResult.toolName}`, `工具结果：\n${toolResult.answer}`].join('\n\n')
-            }
+            { role: 'user', content: [`用户问题：${params.prompt}`, `工具：${toolResult.toolName}`, `工具结果：\n${toolResult.answer}`].join('\n\n') }
           ], 0.2);
 
           return { answer, modelId: runtimeModel.id, model: `${runtimeModel.model}+${toolResult.toolName}` };
         }
-
         return { answer: toolResult.answer, modelId: `tool:${toolResult.toolName}`, model: toolResult.toolName };
       }
     }
 
+    // 设置财税工具上下文
+    if (params.context?.clientName) {
+      setTaxToolContext(buildTaxContext(params));
+    }
+
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
-    const answer = await askModelWithRetry(runtimeModel, [
+    const messages: ChatMessage[] = [
       { role: 'system', content: buildSystemPrompt(params) },
       ...buildHistoryMessages(params),
       { role: 'user', content: buildUserPrompt(params) }
-    ], params.context?.clientName ? 0.1 : 0.3);
+    ];
+
+    const answer = await askWithFunctionCalling(runtimeModel, messages, params);
+
+    // 缓存（仅 short-chat）
+    if (params.taskType === 'short-chat' && !params.context?.clientName) {
+      responseCache.set(cacheKey(params), { answer, expires: Date.now() + CACHE_TTL });
+    }
 
     return { answer, modelId: runtimeModel.id, model: runtimeModel.model };
   });
@@ -272,7 +300,101 @@ async function askModelWithMessages(
   return answer;
 }
 
-// ── 上下文构建 ──
+// ── 函数调用循环（最多3轮）──
+
+async function askWithFunctionCalling(
+  runtimeModel: RuntimeModelConfig,
+  messages: ChatMessage[],
+  params: AskModelParams
+): Promise<string> {
+  const hasClientContext = Boolean(params.context?.clientName);
+  const tools = hasClientContext ? TAX_TOOL_DEFINITIONS : undefined;
+  const temperature = hasClientContext ? 0.1 : 0.3;
+
+  let currentMessages = [...messages];
+  let round = 0;
+  const maxRounds = 3;
+
+  while (round < maxRounds) {
+    round++;
+    const response = await fetchWithRetry(
+      `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${runtimeModel.apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: runtimeModel.model,
+          temperature,
+          messages: currentMessages,
+          ...(tools ? { tools } : {})
+        })
+      }
+    );
+
+    const data = (await response.json().catch(() => ({}))) as ChatResponse;
+    if (!response.ok) throw new Error(data.error?.message ?? `请求失败：HTTP ${response.status}`);
+
+    const choice = data.choices?.[0];
+    const msg = choice?.message;
+
+    // 文本回复 → 结束
+    if (msg?.content && !msg.tool_calls?.length) {
+      return msg.content.trim();
+    }
+
+    // 函数调用
+    if (msg?.tool_calls?.length) {
+      currentMessages.push({ role: 'assistant', content: '', tool_calls: msg.tool_calls } as any);
+
+      for (const tc of msg.tool_calls) {
+        let args: Record<string, any> = {};
+        try { args = JSON.parse(tc.function.arguments ?? '{}'); } catch { /* keep empty */ }
+        const result = await executeTaxTool(tc.function.name, args);
+        currentMessages.push({
+          role: 'tool',
+          content: result,
+          tool_call_id: tc.id
+        });
+      }
+      continue;
+    }
+
+    return msg?.content?.trim() ?? '';
+  }
+
+  // 超过最大轮数，要求 LLM 总结
+  currentMessages.push({ role: 'user', content: '请基于以上工具返回的信息，用中文做一个简洁的总结回复。' });
+  const finalAnswer = await askModelWithMessages(runtimeModel, currentMessages, 0.1);
+  return finalAnswer;
+}
+
+// ── 税务工具上下文 ──
+
+function buildTaxContext(params: AskModelParams): TaxToolContext {
+  const report = params.context?.report;
+  const findings = report?.findings?.map(f => ({
+    rule_id: f.rule_id ?? '', rule_name: f.rule_name ?? '',
+    severity: f.severity ?? '', voucher_no: f.voucher_no ?? undefined,
+    account_name: f.account_name ?? undefined,
+    evidence: f.evidence, recommendation: f.recommendation ?? undefined
+  })) ?? [];
+
+  // 从 report 中无法获取完整凭证行，仅提供摘要
+  return {
+    clientName: params.context?.clientName,
+    industry: params.context?.industry,
+    taxpayerType: params.context?.taxpayerType,
+    reportFindings: findings,
+    voucherLines: [] // 完整凭证行需额外传入（后续增强）
+  };
+}
+
+// ── Token 预算管理 ──
+
+const MAX_HISTORY_TOKENS = 16000; // 历史消息最多占用 token 数
 
 function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'assistant'; content: string }> {
   const history = params.history ?? [];
@@ -281,12 +403,24 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
     return !(isLast && message.role === 'user' && message.content.trim() === params.prompt.trim());
   });
 
-  return withoutCurrentDuplicate
+  let messages = withoutCurrentDuplicate
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .map((message) => ({
-      role: message.role,
+      role: message.role as 'user' | 'assistant',
       content: message.content
     }));
+
+  // Token 预算裁剪：从旧到新累计，超出则截断旧消息
+  let totalTokens = 0;
+  const result: typeof messages = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const t = estimateTokens(messages[i].content);
+    if (totalTokens + t > MAX_HISTORY_TOKENS && result.length > 0) break;
+    totalTokens += t;
+    result.unshift(messages[i]);
+  }
+
+  return result;
 }
 
 function buildSystemPrompt(params: AskModelParams): string {

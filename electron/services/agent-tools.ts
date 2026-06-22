@@ -590,3 +590,205 @@ function weatherCodeLabel(code: number | undefined) {
 function formatWeatherTime(value: string) {
   return value.replace('T', ' ');
 }
+
+// ── 财税专属工具（供 LLM Function Calling 使用）──
+
+export type TaxToolContext = {
+  clientName?: string;
+  industry?: string;
+  taxpayerType?: string;
+  reportFindings?: Array<{
+    rule_id: string; rule_name: string; severity: string;
+    voucher_no?: string; account_name?: string;
+    evidence?: string[]; recommendation?: string;
+  }>;
+  voucherLines?: Array<{
+    voucher_no: string; account_name: string;
+    debit: number; credit: number; summary: string;
+  }>;
+};
+
+let _taxContext: TaxToolContext = {};
+
+export function setTaxToolContext(ctx: TaxToolContext) {
+  _taxContext = ctx;
+}
+
+// ── OpenAI Function Calling 兼容的工具定义 ──
+
+export const TAX_TOOL_DEFINITIONS = [
+  {
+    type: 'function' as const,
+    function: {
+      name: 'search_tax_policy',
+      description: '搜索最新的中国财税政策、税率变化、优惠延续等。用于回答关于税收优惠政策、税率调整、申报规则等需要最新政策的问题。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '政策搜索关键词，如"小微企业所得税优惠2025"' }
+        },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'calculate_tax',
+      description: '根据收入/成本金额和纳税人类型计算应缴税额（增值税、企业所得税、附加税）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          tax_type: { type: 'string', enum: ['vat', 'income_tax', 'surtax'], description: '税种' },
+          amount: { type: 'number', description: '计税基础金额（元）' },
+          rate: { type: 'string', description: '适用税率或征收率，如"13%"或"3%"' }
+        },
+        required: ['tax_type', 'amount']
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'check_voucher',
+      description: '查询指定凭证号的完整分录明细，用于核实凭证的具体内容。',
+      parameters: {
+        type: 'object',
+        properties: {
+          voucher_no: { type: 'string', description: '凭证号，如"记-001"或"记-202601-128"' }
+        },
+        required: ['voucher_no']
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'query_finding',
+      description: '按规则ID/凭证号/科目名称查询当前检查报告中的finding详情。',
+      parameters: {
+        type: 'object',
+        properties: {
+          rule_id: { type: 'string', description: '规则ID，如"L2-TAX-G-001"' },
+          voucher_no: { type: 'string', description: '凭证号' },
+          account_name: { type: 'string', description: '科目名称' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'get_accounting_guidance',
+      description: '获取特定会计事项的处理指导（分录模板、科目选择、准则依据）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          scenario: { type: 'string', description: '会计场景，如"固定资产折旧计提""月末增值税结转""红字冲销处理"' }
+        },
+        required: ['scenario']
+      }
+    }
+  }
+];
+
+// ── 工具执行函数 ──
+
+export async function executeTaxTool(
+  name: string,
+  args: Record<string, any>
+): Promise<string> {
+  switch (name) {
+    case 'search_tax_policy':
+      return searchTaxPolicy(args.query ?? '');
+    case 'calculate_tax':
+      return calculateTax(args.tax_type, args.amount, args.rate);
+    case 'check_voucher':
+      return checkVoucher(args.voucher_no);
+    case 'query_finding':
+      return queryFinding(args);
+    case 'get_accounting_guidance':
+      return getAccountingGuidance(args.scenario);
+    default:
+      return `未知工具：${name}`;
+  }
+}
+
+async function searchTaxPolicy(query: string): Promise<string> {
+  try {
+    const ddg = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query + ' site:chinatax.gov.cn OR site:gov.cn')}`);
+    const html = await ddg.text();
+    const snippets = html.match(/<a[^>]*class="result-snippet"[^>]*>([^<]+)<\/a>/gi)?.slice(0, 3)
+      .map(s => s.replace(/<[^>]+>/g, '').trim())
+      .filter(Boolean) ?? [];
+    if (snippets.length) return snippets.join('\n');
+    return `未找到与"${query}"直接匹配的政策结果。建议访问国家税务总局官网(www.chinatax.gov.cn)查询最新政策。`;
+  } catch {
+    return `无法联网搜索。建议访问以下来源查询"${query}"：\n- 国家税务总局：www.chinatax.gov.cn\n- 财政部：www.mof.gov.cn\n- 税屋：www.shui5.cn`;
+  }
+}
+
+function calculateTax(taxType: string, amount: number, rate?: string): string {
+  const amt = Math.abs(amount);
+  let rateNum = 0.13;
+  if (rate) {
+    const r = parseFloat(rate.replace('%', ''));
+    if (!isNaN(r)) rateNum = r / 100;
+  }
+  switch (taxType) {
+    case 'vat': {
+      const tax = amt * rateNum;
+      return `增值税计算（一般计税法）：\n不含税收入 = ${amt.toFixed(2)} 元\n销项税额 = ${amt.toFixed(2)} × ${(rateNum*100).toFixed(0)}% = ${tax.toFixed(2)} 元\n\n注意：实际应缴增值税 = 销项税额 - 进项税额。小规模纳税人直接以不含税收入 × 征收率计算。`;
+    }
+    case 'income_tax': {
+      const tax25 = amt * 0.25;
+      return `企业所得税估算（25%法定税率）：\n应纳税所得额 = ${amt.toFixed(2)} 元\n应缴所得税 = ${amt.toFixed(2)} × 25% = ${tax25.toFixed(2)} 元\n\n实际税率取决于企业类型：\n- 一般企业：25%\n- 小型微利企业：≤100万部分 5%，100-300万部分 10%\n- 高新技术企业：15%\n\n此为估算，实际应以汇算清缴为准。`;
+    }
+    case 'surtax': {
+      const城建税 = amt * 0.07;
+      const教育费 = amt * 0.03;
+      const地方教育 = amt * 0.02;
+      return `附加税估算（以实缴增值税 ${amt.toFixed(2)} 为基数，市区7%城建税）：\n城建税 = ${amt.toFixed(2)} × 7% = ${城建税.toFixed(2)}\n教育费附加 = ${amt.toFixed(2)} × 3% = ${教育费.toFixed(2)}\n地方教育附加 = ${amt.toFixed(2)} × 2% = ${地方教育.toFixed(2)}\n合计 = ${(城建税+教育费+地方教育).toFixed(2)} 元`;
+    }
+    default:
+      return `未知税种：${taxType}。支持的类型：vat（增值税）、income_tax（企业所得税）、surtax（附加税）。`;
+  }
+}
+
+function checkVoucher(voucherNo: string): string {
+  if (!voucherNo) return '请提供凭证号。';
+  const lines = (_taxContext.voucherLines ?? []).filter(l => l.voucher_no === voucherNo);
+  if (!lines.length) return `当前数据中未找到凭证"${voucherNo}"。可能该凭证不在本次检查范围内，或凭证号拼写有误。`;
+  const details = lines.map(l =>
+    `  ${l.account_name}：借 ${l.debit.toFixed(2)} / 贷 ${l.credit.toFixed(2)} （${l.summary || '无摘要'}）`
+  ).join('\n');
+  return `凭证 ${voucherNo} 包含 ${lines.length} 行分录：\n${details}`;
+}
+
+function queryFinding(args: Record<string, any>): string {
+  let results = _taxContext.reportFindings ?? [];
+  if (args.rule_id) results = results.filter(f => f.rule_id === args.rule_id);
+  if (args.voucher_no) results = results.filter(f => f.voucher_no === args.voucher_no);
+  if (args.account_name) results = results.filter(f => f.account_name?.includes(args.account_name));
+  if (!results.length) return '当前检查报告中未找到匹配的finding。';
+  if (results.length > 10) return `找到 ${results.length} 条匹配finding（仅显示前5条）：\n` + results.slice(0,5).map((f, i) =>
+    `${i+1}. [${f.severity}] ${f.rule_id} ${f.rule_name} —— ${f.recommendation?.slice(0,60) ?? ''}`
+  ).join('\n') + `\n\n共 ${results.length} 条，建议缩小查询范围。`;
+  return results.map((f, i) =>
+    `${i+1}. [${f.severity}] ${f.rule_id} ${f.rule_name}\n   凭证：${f.voucher_no ?? '-'} | 科目：${f.account_name ?? '-'}\n   证据：${(f.evidence ?? []).join('；').slice(0,100)}\n   建议：${f.recommendation ?? '-'}`
+  ).join('\n\n');
+}
+
+function getAccountingGuidance(scenario: string): string {
+  const guidance: Record<string, string> = {
+    '固定资产折旧计提': '借：管理费用/制造费用—折旧费  XXX\n贷：累计折旧  XXX\n\n金额 = 固定资产原值 × (1-残值率) / 使用年限 / 12\n残值率通常3%-5%，使用年限参考企业所得税法实施条例第六十条。',
+    '月末增值税结转': '一般纳税人月末结转：\n借：应交税费—应交增值税（转出未交增值税）\n贷：应交税费—未交增值税\n\n如为多交：\n借：应交税费—未交增值税\n贷：应交税费—应交增值税（转出多交增值税）',
+    '红字冲销处理': '1. 原分录红字冲回（金额用负数或红字标记）\n   借：相关科目（红字）\n   贷：相关科目（红字）\n2. 按正确金额重新入账\n   借：相关科目\n   贷：相关科目\n\n如涉及增值税红字发票，需取得《开具红字增值税专用发票信息表》。',
+    '预收账款转收入': '借：预收账款/合同负债  XXX\n贷：主营业务收入  XXX\n贷：应交税费—应交增值税（销项税额）  XXX\n\n确认时点：货物发出或服务完成时。',
+    '坏账准备计提': '借：信用减值损失  XXX\n贷：坏账准备  XXX\n\n计提比例参考：账龄1年内5%、1-2年20%、2-3年50%、3年以上100%（企业可根据实际情况调整）。',
+    '工资社保计提': '工资：借：管理费用/销售费用/生产成本—工资  XXX\n       贷：应付职工薪酬—工资  XXX\n社保（公司部分）：借：管理费用—社保  XXX\n                 贷：应付职工薪酬—社保  XXX',
+  };
+  const key = Object.keys(guidance).find(k => scenario.includes(k) || k.includes(scenario));
+  if (key) return guidance[key];
+  return `关于"${scenario}"，建议参考《企业会计准则》相关章节及《企业所得税法实施条例》。具体分录需结合企业科目体系和业务背景确定。`;
+}
