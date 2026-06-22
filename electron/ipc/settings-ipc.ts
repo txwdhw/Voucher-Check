@@ -28,6 +28,121 @@ export type RuntimeModelConfig = {
 
 export type RuntimeModelTaskType = 'short-chat' | 'report-summary' | 'audit-review' | 'complex-reasoning';
 
+// ── 模型能力标签 ──
+
+export interface ModelCapability {
+  toolCalling: boolean;
+  structuredOutput: boolean;
+  reasoning: boolean;
+  longContext: boolean;
+  local: boolean;
+  maxContextTokens: number;
+  costLevel: 'low' | 'medium' | 'high';
+}
+
+// ── 供应商适配接口 ──
+
+export interface LlmProvider {
+  id: string;
+  name: string;
+  baseUrl: string;
+  capabilities: ModelCapability;
+  buildRequest: (model: string, messages: Array<{role:string;content:string}>, options: {
+    temperature?: number;
+    tools?: Array<any>;
+    stream?: boolean;
+    responseFormat?: 'text' | 'json_object';
+  }) => { url: string; headers: Record<string,string>; body: string };
+}
+
+// ── 已知供应商能力注册表 ──
+
+const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
+  'deepseek-v4-pro': {
+    toolCalling: true, structuredOutput: true, reasoning: true,
+    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'medium'
+  },
+  'deepseek-v4-flash': {
+    toolCalling: true, structuredOutput: true, reasoning: false,
+    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'low'
+  },
+  'glm': {
+    toolCalling: true, structuredOutput: true, reasoning: true,
+    longContext: true, local: false, maxContextTokens: 128000, costLevel: 'low'
+  },
+  'kimi': {
+    toolCalling: true, structuredOutput: false, reasoning: false,
+    longContext: true, local: false, maxContextTokens: 32000, costLevel: 'low'
+  },
+  'ollama': {
+    toolCalling: false, structuredOutput: false, reasoning: false,
+    longContext: false, local: true, maxContextTokens: 4096, costLevel: 'low'
+  }
+};
+
+export function getModelCapability(modelId: string): ModelCapability {
+  return PROVIDER_CAPABILITIES[modelId] ?? {
+    toolCalling: false, structuredOutput: false, reasoning: false,
+    longContext: false, local: false, maxContextTokens: 32000, costLevel: 'medium'
+  };
+}
+
+// ── 能力驱动任务路由 ──
+
+export type RoutedModelTask =
+  | 'intent_detect' | 'finding_query' | 'report_summary'
+  | 'risk_explain' | 'cross_period' | 'tax_review'
+  | 'report_writing' | 'result_verify';
+
+export interface TaskRequirement {
+  needsToolCalling: boolean;
+  needsStructuredOutput: boolean;
+  needsReasoning: boolean;
+  needsLongContext: boolean;
+  preferLowCost: boolean;
+}
+
+const TASK_REQUIREMENTS: Record<RoutedModelTask, TaskRequirement> = {
+  intent_detect:       { needsToolCalling: false, needsStructuredOutput: false, needsReasoning: false, needsLongContext: false, preferLowCost: true },
+  finding_query:       { needsToolCalling: true,  needsStructuredOutput: false, needsReasoning: false, needsLongContext: false, preferLowCost: false },
+  report_summary:      { needsToolCalling: false, needsStructuredOutput: true,  needsReasoning: false, needsLongContext: true,  preferLowCost: false },
+  risk_explain:        { needsToolCalling: true,  needsStructuredOutput: true,  needsReasoning: true,  needsLongContext: false, preferLowCost: false },
+  cross_period:        { needsToolCalling: true,  needsStructuredOutput: false, needsReasoning: true,  needsLongContext: true,  preferLowCost: false },
+  tax_review:          { needsToolCalling: true,  needsStructuredOutput: true,  needsReasoning: true,  needsLongContext: true,  preferLowCost: false },
+  report_writing:      { needsToolCalling: false, needsStructuredOutput: false, needsReasoning: false, needsLongContext: true,  preferLowCost: false },
+  result_verify:       { needsToolCalling: false, needsStructuredOutput: true,  needsReasoning: true,  needsLongContext: false, preferLowCost: true },
+};
+
+export function matchModelForTask(
+  task: RoutedModelTask,
+  availableModels: string[]
+): string {
+  const req = TASK_REQUIREMENTS[task];
+  if (!req) return availableModels[0] ?? 'auto';
+
+  let best = availableModels[0];
+  let bestScore = -1;
+
+  for (const modelId of availableModels) {
+    const cap = getModelCapability(modelId);
+    if (cap.local) continue; // 跳过本地模型
+
+    let score = 0;
+    if (!req.needsToolCalling || cap.toolCalling) score += 10;
+    if (!req.needsStructuredOutput || cap.structuredOutput) score += 5;
+    if (!req.needsReasoning || cap.reasoning) score += 8;
+    if (!req.needsLongContext || cap.longContext) score += 3;
+    if (req.preferLowCost && cap.costLevel === 'low') score += 5;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = modelId;
+    }
+  }
+
+  return best;
+}
+
 const defaultModelConfigs: StoredModelConfig[] = [
   {
     id: 'auto',

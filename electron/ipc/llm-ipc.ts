@@ -461,9 +461,85 @@ function buildSystemPrompt(params: AskModelParams): string {
     '5. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性，不给出与客户税务身份矛盾的答案。',
     '6. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
     '',
-    ctx.report ? `## 当前检查报告\n${summarizeReportBrief(ctx.report)}` : '',
-    ctx.report ? '\n注意：以上报告可能被用户进一步修改（确认/忽略/豁免），回答时应以用户的后续描述为准。' : ''
+    ctx.report ? `## 当前检查报告\n${buildAuditContext(params.prompt, ctx.report, params)}` : ''
   ].filter(Boolean).join('\n');
+
+  // 追加任务专用指令
+  const intent = inferTaskIntent(params.prompt);
+  return systemPrompt + '\n\n' + getTaskInstructions(intent);
+}
+
+// ── 任务意图识别 + 专用指令 ──
+
+function inferTaskIntent(question: string): string {
+  const q = question.toLowerCase();
+  if (/总结|摘要|汇总|概括|归纳|概览|整体|全貌|报告/.test(q)) return 'summary';
+  if (/为什么|原因|解释|分析.*风险|什么情况|怎么.*触发|如何.*理解/.test(q)) return 'risk_explain';
+  if (/税|销项|进项|抵扣|增值税|所得税|个税|申报|税率|发票|虚开/.test(q)) return 'tax_analysis';
+  if (/上月|上期|上个月|去年|同期|对比|变化|趋势|跨期|连续|历史/.test(q)) return 'cross_period';
+  if (/建议|怎么办|如何.*处理|怎么改|修正|调整|分录|补/.test(q)) return 'action_advice';
+  return 'general';
+}
+
+function getTaskInstructions(intent: string): string {
+  const base = '## 当前任务要求\n';
+  const structured = '\n\n## 输出格式要求\n请优先使用以下结构化格式回答（方便前端渲染）：\n```json\n{"conclusion":"核心结论（1-2句）","risk_level":"HIGH|MEDIUM|LOW|INFO","basis":["引用规则ID或FindingID"],"source_refs":[{"voucher_no":"凭证号","account_name":"科目","amount":金额}],"uncertainties":["不确定的地方"],"review_actions":["建议的复核步骤"]}\n```\n如果无法确定或信息不足，在 uncertainties 中明确说明，不要编造数据。';
+
+  const instructions: Record<string, string> = {
+    summary: base + '请对当前检查报告做一个简洁的总体摘要：1) 整体评分和风险分布 2) 最严重的前3个问题 3) 需要优先处理的事项。不要逐条复述finding，要提炼归纳。' + structured,
+    risk_explain: base + '请解释为什么规则引擎会标记这个问题：1) 背后的会计逻辑和准则依据 2) 什么业务场景下会出现 3) 如果不处理会导致什么后果。必须引用具体证据，不确定处明确标注。' + structured,
+    tax_analysis: base + '请从税务合规角度分析：1) 适用的具体税法条款和文号 2) 计算是否正确 3) 是否存在少缴/多缴/漏缴风险 4) 与申报表的勾稽关系。触及红线问题时必须明确指出法律后果。' + structured,
+    cross_period: base + '请对比分析不同期间的数据变化：1) 变化的幅度和方向 2) 可能的原因（业务/季节/错误）3) 是否需要进一步调查。只基于当前已有的数据，不要假设不存在的数据。' + structured,
+    action_advice: base + '请给出可操作的处理建议：1) 具体分录（借贷科目和金额确定方法）2) 需要收集的外部资料 3) 处理优先级和时间建议。分录建议必须注明"金额需人工根据实际确定"。' + structured,
+    general: base + '请基于当前上下文回答用户问题。涉及财务数据时必须引用具体证据，不确定处必须标注。' + structured,
+  };
+  return instructions[intent] ?? instructions.general;
+}
+
+// ── 答案校验器 ──
+
+function verifyAnswer(answer: string, report: CheckReport): { passed: boolean; issues: string[] } {
+  const issues: string[] = [];
+
+  // 1. 检查引用的 finding 是否存在
+  const findingIds = new Set(report.findings.map(f => f.finding_id).filter(Boolean));
+  const ruleIds = new Set(report.findings.map(f => f.rule_id).filter(Boolean));
+  const voucherNos = new Set(report.findings.map(f => f.voucher_no).filter(Boolean));
+
+  // 提取答案中引用的凭证号
+  const citedVouchers = answer.match(/([记收发转]-\d+[-\d]*)/g) ?? [];
+  for (const v of citedVouchers) {
+    if (!voucherNos.has(v) && ![...voucherNos].some(vn => v.includes(vn as string))) {
+      issues.push(`引用了报告中不存在的凭证号：${v}`);
+    }
+  }
+
+  // 提取答案中引用的规则ID
+  const citedRules = answer.match(/(L[123][-_]\w+[-_]\d+)/gi) ?? [];
+  for (const r of citedRules) {
+    if (!ruleIds.has(r.toUpperCase())) {
+      // 检查是否是已知规则前缀
+      const known = [...ruleIds].some(kr => r.toUpperCase().includes(kr.slice(0, 5)));
+      if (!known) issues.push(`引用了报告中不存在的规则ID：${r}`);
+    }
+  }
+
+  // 2. 检查风险表述是否过度确定
+  const overConfident = ['确定违法', '确认违规', '肯定少缴', '一定是', '绝对', '明显偷税', '确凿'];
+  for (const phrase of overConfident) {
+    if (answer.includes(phrase)) {
+      issues.push(`使用了过度确定的风险表述："${phrase}"。正确的表述应为"存在风险信号，需进一步核实"。`);
+    }
+  }
+
+  // 3. 检查是否缺少不确定性标注（高风险结论特有）
+  if (answer.includes('HIGH') || answer.includes('告警') || answer.includes('严重')) {
+    if (!answer.includes('不确定') && !answer.includes('需复核') && !answer.includes('需核实') && !answer.includes('待确认')) {
+      issues.push('高风险结论未标注不确定性。建议补充"需复核"/"待确认"等限定词。');
+    }
+  }
+
+  return { passed: issues.length === 0, issues };
 }
 
 function buildUserPrompt(params: AskModelParams): string {
@@ -475,7 +551,7 @@ function buildUserPrompt(params: AskModelParams): string {
     context?.industry ? `行业：${context.industry}` : '',
     context?.taxpayerType ? `纳税人类型：${formatTaxpayerType(context.taxpayerType)}` : '',
     context?.accountingStandard ? `会计准则/制度：${formatAccountingStandard(context.accountingStandard)}` : '',
-    context?.report ? `当前检查报告摘要：\n${summarizeReportForUser(context.report)}` : '',
+    context?.report ? `当前检查报告（按问题相关性排序）：\n${buildAuditContext(params.prompt, context.report, params)}` : '',
     `用户问题：${params.prompt}`
   ].filter(Boolean);
 
@@ -513,41 +589,162 @@ function formatEntityType(value: string): string {
   return labels[value] ?? value;
 }
 
-function summarizeReportForUser(report: CheckReport): string {
-  const topFindings = report.findings.slice(0, 8).map((f, i) => {
-    return [
-      `${i + 1}. [${f.severity}] ${f.rule_id} ${f.rule_name}`,
-      f.voucher_no ? `凭证：${f.voucher_no}` : '',
-      f.account_name ? `科目：${f.account_name}` : '',
-      `建议：${f.recommendation?.slice(0, 50) ?? ''}`
-    ].filter(Boolean).join('；');
-  });
+// ── 动态上下文构造器：按用户问题检索相关 Finding ──
 
-  return [
-    `评分：${report.score}/100`,
-    `风险统计：HIGH ${report.issues_by_severity.HIGH} / MEDIUM ${report.issues_by_severity.MEDIUM} / LOW ${report.issues_by_severity.LOW} / INFO ${report.issues_by_severity.INFO}`,
-    topFindings.length ? `主要发现：\n${topFindings.join('\n')}` : '当前规则范围内未发现异常。'
-  ].filter(Boolean).join('\n');
-}
+function buildAuditContext(question: string, report: CheckReport, params: AskModelParams): string {
+  if (!report || !report.findings?.length) return '';
 
-function summarizeReportBrief(report: CheckReport): string {
-  const highCount = report.issues_by_severity.HIGH;
-  const mediumCount = report.issues_by_severity.MEDIUM;
-  const totalFindings = report.findings.length;
+  const ctx = params.context;
+  const findings = report.findings;
 
-  if (totalFindings === 0) {
-    return '本期检查未发现异常问题，账目在规则范围内基本干净。';
+  // 1. 从用户问题提取搜索词
+  const searchTerms = extractSearchTerms(question, findings);
+
+  // 2. 对每条 finding 评分
+  const scored = findings.map((f, idx) => ({
+    finding: f,
+    originalIndex: idx,
+    score: scoreRelevance(f, searchTerms),
+  }));
+
+  // 3. 按相关性排序，取前 10
+  const relevant = scored
+    .filter(s => s.score > 0 || s.finding.severity === 'HIGH')
+    .sort((a, b) => b.score - a.score || severityOrder(b.finding.severity) - severityOrder(a.finding.severity))
+    .slice(0, 10);
+
+  if (!relevant.length) return '';
+
+  // 4. 构建完整上下文
+  const lines: string[] = [
+    `## 当前检查报告`,
+    `评分：${report.score}/100 | HIGH ${report.issues_by_severity.HIGH} / MEDIUM ${report.issues_by_severity.MEDIUM} / LOW ${report.issues_by_severity.LOW}`,
+    report.import_errors?.length ? `导入问题：${report.import_errors.slice(0,3).map((e:any) => e.message).join('；')}` : '',
+    '',
+    `### 与问题相关的 Finding（按相关性排序，共 ${relevant.length}/${findings.length} 条）`,
+    '',
+  ];
+
+  for (const { finding: f, originalIndex: i, score } of relevant) {
+    const statusLabel = formatFindingStatus(f);
+    const ruleId = f.rule_id ?? '';
+    const ruleName = f.rule_name ?? '';
+    const sev = f.severity ?? '';
+    const severityMark = { HIGH: '🔴', MEDIUM: '🟡', LOW: '🟢', INFO: 'ℹ️' }[sev] ?? '';
+
+    lines.push(`#### ${i + 1}. ${severityMark} [${sev}] ${ruleId} ${ruleName} ${statusLabel}`);
+    if (f.voucher_no) lines.push(`- 凭证号：${f.voucher_no}（${f.voucher_date ?? '-'}）`);
+    if (f.account_name) lines.push(`- 科目：${f.account_name}`);
+    if (f.amount != null) lines.push(`- 金额：${f.amount.toLocaleString()} 元`);
+
+    // 完整证据
+    if (f.evidence?.length) {
+      lines.push(`- 证据：`);
+      for (const ev of f.evidence.slice(0, 5)) lines.push(`    - ${ev}`);
+    }
+
+    if (f.calculation) lines.push(`- 计算过程：${f.calculation}`);
+    if (f.recommendation) lines.push(`- 改进建议：${f.recommendation}`);
+    if (f.requires_human_review) lines.push(`- ⚠ 需人工复核`);
+
+    // 来源定位
+    if (f.source_refs?.length) {
+      lines.push(`- 来源定位：`);
+      for (const ref of f.source_refs.slice(0, 5)) {
+        const loc = [ref.source_file, ref.row_no ? `第${ref.row_no}行` : '', ref.voucher_no, ref.account_name].filter(Boolean).join(' / ');
+        if (loc) lines.push(`    - ${loc}`);
+      }
+    }
+
+    lines.push('');
   }
 
-  const top3 = report.findings.slice(0, 3).map((f, i) =>
-    `${i + 1}. ${f.rule_name}（${f.severity}）——${f.recommendation?.slice(0, 40) ?? '请人工复核'}`
-  ).join('\n');
+  // 5. 附：其他 Finding 概览（供模型了解全貌）
+  const others = scored.filter(s => s.score === 0 && s.finding.severity !== 'HIGH');
+  if (others.length > 0) {
+    lines.push(`### 未匹配但仍需关注的 Finding（${others.length} 条）`);
+    for (const { finding: f } of others.slice(0, 5)) {
+      lines.push(`- [${f.severity}] ${f.rule_id} ${f.rule_name} ${f.voucher_no ? `(凭证 ${f.voucher_no})` : ''} —— ${f.recommendation?.slice(0, 40) ?? ''}`);
+    }
+    lines.push('');
+  }
 
-  let summary = `评分 ${report.score}/100，共发现 ${totalFindings} 个问题（`;
-  if (highCount) summary += `🔴${highCount}个需立即处理、`;
-  if (mediumCount) summary += `🟡${mediumCount}个需关注、`;
-  summary += `）。`;
-  if (highCount) summary += `\n重点问题：\n${top3}`;
+  // 6. 提示
+  lines.push('注意：以上 finding 状态可能已被用户修改（确认/忽略/豁免），回答时应以用户的后续描述为准。');
 
-  return summary;
+  return lines.join('\n');
+}
+
+// ── 搜索词提取 ──
+
+function extractSearchTerms(question: string, findings: Array<any>): string[] {
+  const terms: string[] = [];
+  const q = question.toLowerCase();
+
+  // 凭证号：记-XXX, 收-XXX, 付-XXX, 转-XXX
+  const voucherMatch = q.match(/([记收发转]-\d+[-\d]*)/g);
+  if (voucherMatch) terms.push(...voucherMatch);
+
+  // 规则ID：L1-XXX, L2-XXX, L3-XXX
+  const ruleMatch = q.match(/(L[123][-_]\w+[-_]\d+)/gi);
+  if (ruleMatch) terms.push(...ruleMatch.map(t => t.toUpperCase()));
+
+  // Finding ID：F-L1-XXX, F-L2-XXX
+  const fidMatch = q.match(/(F-L\d[-_]\w+[-_]\d+)/gi);
+  if (fidMatch) terms.push(...fidMatch.map(t => t.toUpperCase()));
+
+  // 科目名称：从 finding 中提取匹配的科目
+  const allAccounts = new Set(findings.map(f => f.account_name).filter(Boolean));
+  for (const acct of allAccounts) {
+    if (q.includes(acct as string)) terms.push(acct as string);
+  }
+
+  // 关键词：税/销项/进项/发票/折旧/结转/冲销/红字/往来/预收/存货/成本/收入/借贷/不平
+  const keywords = ['税', '销项', '进项', '发票', '折旧', '结转', '冲销', '红字', '往来', '预收', '存货', '成本', '收入', '借贷', '不平', '跳号', '摘要', '科目', '金额', '余额'];
+  for (const kw of keywords) {
+    if (q.includes(kw)) terms.push(kw);
+  }
+
+  return [...new Set(terms)];
+}
+
+// ── 相关性评分 ──
+
+function scoreRelevance(finding: any, searchTerms: string[]): number {
+  if (!searchTerms.length) return 1; // 无搜索词时默认全部相关
+  let score = 0;
+  const fields = [
+    finding.voucher_no ?? '',
+    finding.account_name ?? '',
+    finding.rule_id ?? '',
+    finding.rule_name ?? '',
+    finding.finding_id ?? '',
+    finding.title ?? '',
+    (finding.evidence ?? []).join(' '),
+    finding.recommendation ?? '',
+    finding.calculation ?? ''
+  ];
+
+  for (const term of searchTerms) {
+    const t = term.toLowerCase();
+    for (const field of fields) {
+      if (field.toLowerCase().includes(t)) {
+        score += t.length >= 4 ? 3 : 2; // 长匹配权重更高
+      }
+    }
+  }
+  return score;
+}
+
+function severityOrder(sev: string): number {
+  return { HIGH: 3, MEDIUM: 2, LOW: 1, INFO: 0 }[sev] ?? 0;
+}
+
+function formatFindingStatus(f: any): string {
+  const status = f.status ?? 'open';
+  const labels: Record<string, string> = {
+    open: '', confirmed: '【已确认】', ignored: '【已忽略】',
+    waived: '【已豁免】', review_required: ''
+  };
+  return labels[status] ?? '';
 }
