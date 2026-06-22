@@ -23,6 +23,7 @@ const MODEL_PRICES: Record<string, { input: number; output: number }> = {
   'deepseek-v4-flash': { input: 0.1,  output: 0.4 },
   'glm':               { input: 0.1,  output: 0.1 },
   'kimi':              { input: 0.5,  output: 1.0 },
+  'minimax':           { input: 0.2,  output: 1.0 },
 };
 
 function calcCost(model: string, usage?: { prompt_tokens?: number; completion_tokens?: number }) {
@@ -51,7 +52,7 @@ function cacheKey(params: AskModelParams): string {
 }
 
 // ── 模型回退链 ──
-const FALLBACK_CHAIN = ['deepseek-v4-pro', 'deepseek-v4-flash', 'glm', 'kimi'];
+const FALLBACK_CHAIN = ['deepseek-v4-pro', 'deepseek-v4-flash', 'glm', 'kimi', 'minimax'];
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 

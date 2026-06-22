@@ -79,6 +79,11 @@ const PROVIDER_CAPABILITIES: Record<string, ModelCapability> = {
     longContext: true, local: false, vision: false,
     maxContextTokens: 32000, costLevel: 'low'
   },
+  'minimax': {
+    toolCalling: true, structuredOutput: true, reasoning: true,
+    longContext: true, local: false, vision: true,
+    maxContextTokens: 245760, costLevel: 'low'
+  },
 };
 
 export function getModelCapability(modelId: string): ModelCapability {
@@ -179,6 +184,13 @@ const defaultModelConfigs: StoredModelConfig[] = [
     provider: 'Moonshot Kimi',
     baseUrl: 'https://api.moonshot.cn',
     model: 'moonshot-v1-32k',
+    apiKeyMasked: ''
+  },
+  {
+    id: 'minimax',
+    provider: 'MiniMax',
+    baseUrl: 'https://api.minimax.chat/v1',
+    model: 'MiniMax-Text-01',
     apiKeyMasked: ''
   },
 ];
