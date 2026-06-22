@@ -170,6 +170,7 @@ export interface AskModelParams {
   modelId: string;
   taskType: ModelTaskType;
   prompt: string;
+  images?: string[];  // base64 encoded images for multimodal models
   history?: Array<{
     role: 'user' | 'assistant';
     content: string;

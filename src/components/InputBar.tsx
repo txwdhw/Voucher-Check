@@ -6,6 +6,8 @@ import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
 
 export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [draft, setDraft] = useState('');
+  const [images, setImages] = useState<string[]>([]); // base64 images
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const {
     clients,
@@ -108,23 +110,62 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     }
   }
 
+  // ── 图片处理 ──
+
+  function handlePaste(event: React.ClipboardEvent) {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) readImageAsBase64(file);
+      }
+    }
+  }
+
+  function handleImageUpload(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = event.target.files;
+    if (!files) return;
+    for (const file of files) {
+      if (file.type.startsWith('image/')) readImageAsBase64(file);
+    }
+    event.target.value = ''; // 允许重复选择同一文件
+  }
+
+  function readImageAsBase64(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      setImages(prev => [...prev, dataUrl]);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function removeImage(index: number) {
+    setImages(prev => prev.filter((_, i) => i !== index));
+  }
+
   async function sendMessage() {
     const text = draft.trim();
-    if (!text || isRunning) {
+    const hasImages = images.length > 0;
+    if (!text && !hasImages || isRunning) {
       return;
     }
 
     const scopeId = ensureConversationScope();
 
+    const displayText = text || (hasImages ? `[发送了 ${images.length} 张图片]` : '');
     const userMessage = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: text
+      content: displayText
     } as const;
     const conversationHistory = buildModelHistory([...messages, userMessage]);
 
     addMessage(userMessage);
     setDraft('');
+    const currentImages = [...images];
+    setImages([]);
 
     if (isClearConversationIntent(text)) {
       clearCurrentConversation();
@@ -146,10 +187,10 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    await askModel(text, conversationHistory, scopeId);
+    await askModel(text, conversationHistory, scopeId, currentImages);
   }
 
-  async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null) {
+  async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null, modelImages?: string[]) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
     setRunning(true);
 
@@ -165,6 +206,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             modelId: activeModelId,
             taskType,
             prompt: text,
+            images: modelImages?.length ? modelImages : undefined,
             history,
             context: {
               clientName: activeClient?.name,
@@ -225,7 +267,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       addMessage({
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: '请先点击回形针按钮，选择该客户空间下要分析的月份文件夹，或直接选择凭证/报表文件，然后再发送“凭证分析”。'
+        content: '请先点击回形针按钮，选择该客户空间下要分析的月份文件夹，或直接选择凭证/报表文件，然后再发送"凭证分析"。'
       });
       return;
     }
@@ -443,13 +485,27 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   return (
     <footer className="input-bar">
-      <div className="input-compose" onMouseDown={focusComposer}>
+      <div className="input-compose" onMouseDown={focusComposer} onPaste={handlePaste}>
+        {images.length > 0 ? (
+          <div className="image-previews">
+            {images.map((img, i) => (
+              <div key={i} className="image-preview-item">
+                <img src={img} alt={`附件 ${i + 1}`} />
+                <button type="button" className="image-remove-btn" onClick={() => removeImage(i)}>✕</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <div className="compose-row">
+          <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={handleImageUpload} />
+          <button type="button" className="image-upload-btn" title="添加图片" onClick={() => fileInputRef.current?.click()}>
+            🖼
+          </button>
           <textarea
             ref={textareaRef}
             value={draft}
             rows={2}
-            placeholder="输入问题，或发送“凭证分析”开始检查"
+            placeholder={'输入问题，或发送「凭证分析」开始检查…也可粘贴发票/回单图片'}
             onFocus={ensureConversationScope}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -574,7 +630,7 @@ function formatImportPreview(preview: ImportPreviewResult) {
     }
   }
 
-  lines.push('', preview.ok ? '已完成导入确认，可发送“凭证分析”开始检查。' : '建议先修正以上问题，再开始检查。');
+  lines.push('', preview.ok ? '已完成导入确认，可发送"凭证分析"开始检查。' : '建议先修正以上问题，再开始检查。');
   return lines.join('\n');
 }
 

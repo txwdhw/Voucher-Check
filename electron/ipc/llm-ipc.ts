@@ -1,16 +1,38 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
 import { runAgentTool, TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
-import { getRuntimeModelConfig, type RuntimeModelConfig } from './settings-ipc.js';
+import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_call_id?: string };
+type TextContent = { type: 'text'; text: string };
+type ImageContent = { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
+type MessageContent = string | (TextContent | ImageContent)[];
+type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: MessageContent; tool_call_id?: string };
 type ChatResponse = {
   choices?: Array<{
     message?: { content?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
     delta?: { content?: string };
   }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   error?: { message?: string };
 };
+
+// ── 模型价格表（元/百万 tokens）──
+const MODEL_PRICES: Record<string, { input: number; output: number }> = {
+  'deepseek-v4-pro':   { input: 1.0,  output: 4.0 },
+  'deepseek-v4-flash': { input: 0.1,  output: 0.4 },
+  'glm':               { input: 0.1,  output: 0.1 },
+  'kimi':              { input: 0.5,  output: 1.0 },
+};
+
+function calcCost(model: string, usage?: { prompt_tokens?: number; completion_tokens?: number }) {
+  if (!usage) return 0;
+  const prices = MODEL_PRICES[model] ?? { input: 0.5, output: 2.0 };
+  return (usage.prompt_tokens ?? 0) / 1e6 * prices.input + (usage.completion_tokens ?? 0) / 1e6 * prices.output;
+}
+
+function logUsage(model: string, usage: any, cost: number) {
+  console.log(`[llm] ${model} | tokens: ${usage?.total_tokens ?? '?'} (in:${usage?.prompt_tokens ?? '?'} out:${usage?.completion_tokens ?? '?'}) | cost: ¥${cost.toFixed(4)}`);
+}
 
 // ── 简单 token 估算（中文 ~1.5 字/token）──
 function estimateTokens(text: string): number {
@@ -67,10 +89,30 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     }
 
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
+
+    // 语义检索 finding（异步，有报告时启用）
+    let semanticIndices: number[] | undefined;
+    if (params.context?.report?.findings?.length) {
+      semanticIndices = await semanticSearchFindings(
+        params.prompt, params.context.report.findings, runtimeModel
+      ).catch(() => undefined);
+    }
+
+    const auditCtx = params.context?.report
+      ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices)
+      : '';
+
+    const systemPrompt = buildSystemPrompt(params, auditCtx);
+    const userPrompt = buildUserPrompt(params, auditCtx);
+
+    const userContent: MessageContent = params.images?.length
+      ? [{ type: 'text', text: userPrompt }, ...params.images.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+      : userPrompt;
+
     const messages: ChatMessage[] = [
-      { role: 'system', content: buildSystemPrompt(params) },
+      { role: 'system', content: systemPrompt },
       ...buildHistoryMessages(params),
-      { role: 'user', content: buildUserPrompt(params) }
+      { role: 'user', content: userContent }
     ];
 
     const answer = await askWithFunctionCalling(runtimeModel, messages, params);
@@ -89,12 +131,25 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
+      if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const temperature = params.context?.clientName ? 0.1 : 0.3;
+
+      let semanticIndices: number[] | undefined;
+      if (params.context?.report?.findings?.length) {
+        semanticIndices = await semanticSearchFindings(params.prompt, params.context.report.findings, runtimeModel).catch(() => undefined);
+      }
+      const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
+
+      const streamUserPrompt = buildUserPrompt(params, auditCtx);
+      const streamUserContent: MessageContent = params.images?.length
+        ? [{ type: 'text', text: streamUserPrompt }, ...params.images.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+        : streamUserPrompt;
+
       const messages: ChatMessage[] = [
-        { role: 'system', content: buildSystemPrompt(params) },
+        { role: 'system', content: buildSystemPrompt(params, auditCtx) },
         ...buildHistoryMessages(params),
-        { role: 'user', content: buildUserPrompt(params) }
+        { role: 'user', content: streamUserContent }
       ];
 
       const response = await fetchWithRetry(
@@ -266,22 +321,21 @@ async function askModelWithMessages(
   runtimeModel: RuntimeModelConfig,
   messages: ChatMessage[],
   temperature: number,
+  opts?: { responseFormat?: 'json_object'; trackCost?: boolean }
 ) {
+  const cap = getModelCapability(runtimeModel.id);
+  const body: any = { model: runtimeModel.model, temperature, messages };
+  if (opts?.responseFormat === 'json_object' && cap.structuredOutput) {
+    body.response_format = { type: 'json_object' };
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   const response = await fetch(
     `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
     {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${runtimeModel.apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: runtimeModel.model,
-        temperature,
-        messages
-      }),
+      headers: { Authorization: `Bearer ${runtimeModel.apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
       signal: controller.signal
     }
   );
@@ -290,6 +344,10 @@ async function askModelWithMessages(
   const data = (await response.json().catch(() => ({}))) as ChatResponse;
   if (!response.ok) {
     throw new Error(data.error?.message ?? `请求失败：HTTP ${response.status}`);
+  }
+
+  if (opts?.trackCost && data.usage) {
+    logUsage(runtimeModel.model, data.usage, calcCost(runtimeModel.model, data.usage));
   }
 
   const answer = data.choices?.[0]?.message?.content?.trim();
@@ -325,17 +383,19 @@ async function askWithFunctionCalling(
           Authorization: `Bearer ${runtimeModel.apiKey}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          model: runtimeModel.model,
-          temperature,
-          messages: currentMessages,
-          ...(tools ? { tools } : {})
-        })
+        body: (() => {
+          const cap = getModelCapability(runtimeModel.id);
+          const b: any = { model: runtimeModel.model, temperature, messages: currentMessages };
+          if (tools) b.tools = tools;
+          if (cap.structuredOutput) b.response_format = { type: 'json_object' };
+          return JSON.stringify(b);
+        })()
       }
     );
 
     const data = (await response.json().catch(() => ({}))) as ChatResponse;
     if (!response.ok) throw new Error(data.error?.message ?? `请求失败：HTTP ${response.status}`);
+    if (data.usage) logUsage(runtimeModel.model, data.usage, calcCost(runtimeModel.model, data.usage));
 
     const choice = data.choices?.[0];
     const msg = choice?.message;
@@ -423,7 +483,7 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
   return result;
 }
 
-function buildSystemPrompt(params: AskModelParams): string {
+function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
   const ctx = params.context;
 
   // 无客户上下文 → 通用模式
@@ -461,7 +521,7 @@ function buildSystemPrompt(params: AskModelParams): string {
     '5. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性，不给出与客户税务身份矛盾的答案。',
     '6. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
     '',
-    ctx.report ? `## 当前检查报告\n${buildAuditContext(params.prompt, ctx.report, params)}` : ''
+    auditCtx ? `## 当前检查报告\n${auditCtx}` : ''
   ].filter(Boolean).join('\n');
 
   // 追加任务专用指令
@@ -498,17 +558,19 @@ function getTaskInstructions(intent: string): string {
   return instructions[intent] ?? instructions.general;
 }
 
-// ── 答案校验器 ──
+// ── 答案校验器（正则 + LLM 双重校验）──
 
-function verifyAnswer(answer: string, report: CheckReport): { passed: boolean; issues: string[] } {
+async function verifyAnswer(
+  answer: string,
+  report: CheckReport,
+  runtimeModel: RuntimeModelConfig
+): Promise<{ passed: boolean; issues: string[]; verifiedAnswer?: string }> {
+  // 第一层：正则快速校验
   const issues: string[] = [];
-
-  // 1. 检查引用的 finding 是否存在
   const findingIds = new Set(report.findings.map(f => f.finding_id).filter(Boolean));
   const ruleIds = new Set(report.findings.map(f => f.rule_id).filter(Boolean));
   const voucherNos = new Set(report.findings.map(f => f.voucher_no).filter(Boolean));
 
-  // 提取答案中引用的凭证号
   const citedVouchers = answer.match(/([记收发转]-\d+[-\d]*)/g) ?? [];
   for (const v of citedVouchers) {
     if (!voucherNos.has(v) && ![...voucherNos].some(vn => v.includes(vn as string))) {
@@ -516,35 +578,57 @@ function verifyAnswer(answer: string, report: CheckReport): { passed: boolean; i
     }
   }
 
-  // 提取答案中引用的规则ID
   const citedRules = answer.match(/(L[123][-_]\w+[-_]\d+)/gi) ?? [];
   for (const r of citedRules) {
     if (!ruleIds.has(r.toUpperCase())) {
-      // 检查是否是已知规则前缀
       const known = [...ruleIds].some(kr => r.toUpperCase().includes(kr.slice(0, 5)));
       if (!known) issues.push(`引用了报告中不存在的规则ID：${r}`);
     }
   }
 
-  // 2. 检查风险表述是否过度确定
-  const overConfident = ['确定违法', '确认违规', '肯定少缴', '一定是', '绝对', '明显偷税', '确凿'];
-  for (const phrase of overConfident) {
-    if (answer.includes(phrase)) {
-      issues.push(`使用了过度确定的风险表述："${phrase}"。正确的表述应为"存在风险信号，需进一步核实"。`);
-    }
-  }
+  // 第二层：LLM 深度校验（有报告上下文时）
+  if (report.findings.length > 0) {
+    try {
+      const findingsSummary = report.findings.slice(0, 10).map((f, i) =>
+        `${i + 1}. [${f.severity}] ${f.rule_id} ${f.rule_name} | 凭证${f.voucher_no ?? '-'} | ${f.account_name ?? '-'} | 金额${f.amount ?? '-'}`
+      ).join('\n');
 
-  // 3. 检查是否缺少不确定性标注（高风险结论特有）
-  if (answer.includes('HIGH') || answer.includes('告警') || answer.includes('严重')) {
-    if (!answer.includes('不确定') && !answer.includes('需复核') && !answer.includes('需核实') && !answer.includes('待确认')) {
-      issues.push('高风险结论未标注不确定性。建议补充"需复核"/"待确认"等限定词。');
+      const cap = getModelCapability(runtimeModel.id);
+      const body: any = {
+        model: runtimeModel.model,
+        temperature: 0,
+        max_tokens: 300,
+        messages: [{
+          role: 'user',
+          content: `你是答案质量校验器。请检查以下AI生成的答案是否存在问题。\n\n## 可用的Finding和凭证数据：\n${findingsSummary}\n\n## AI答案：\n${answer}\n\n## 检查规则：\n1. AI引用的凭证号、规则ID、金额是否在可用数据中存在？\n2. AI是否把"风险信号"说成了"确定违规/违法"？\n3. AI是否编造了不存在的分录或数据？\n4. 高风险结论是否标注了不确定性？\n\n请用中文回答："通过"（无问题）或列出具体问题（每行一个，以"- "开头）。`
+        }]
+      };
+      if (cap.structuredOutput) body.response_format = { type: 'json_object' };
+
+      const response = await fetch(`${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${runtimeModel.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json().catch(() => ({}));
+      const verification = data.choices?.[0]?.message?.content?.trim() ?? '';
+
+      if (verification && !verification.includes('通过')) {
+        const llmIssues = verification.split('\n').filter((l: string) => l.trim().startsWith('-'));
+        for (const issue of llmIssues) {
+          issues.push(`[LLM校验] ${issue.replace(/^-\s*/, '')}`);
+        }
+      }
+      if (data.usage) logUsage(runtimeModel.model, data.usage, calcCost(runtimeModel.model, data.usage));
+    } catch {
+      // LLM 校验失败不阻塞主流程
     }
   }
 
   return { passed: issues.length === 0, issues };
 }
 
-function buildUserPrompt(params: AskModelParams): string {
+function buildUserPrompt(params: AskModelParams, auditCtx?: string): string {
   const context = params.context;
   const hasClientContext = Boolean(context?.clientName);
   const lines = [
@@ -553,7 +637,7 @@ function buildUserPrompt(params: AskModelParams): string {
     context?.industry ? `行业：${context.industry}` : '',
     context?.taxpayerType ? `纳税人类型：${formatTaxpayerType(context.taxpayerType)}` : '',
     context?.accountingStandard ? `会计准则/制度：${formatAccountingStandard(context.accountingStandard)}` : '',
-    context?.report ? `当前检查报告（按问题相关性排序）：\n${buildAuditContext(params.prompt, context.report, params)}` : '',
+    auditCtx ? `当前检查报告（按问题相关性排序）：\n${auditCtx}` : '',
     `用户问题：${params.prompt}`
   ].filter(Boolean);
 
@@ -591,9 +675,51 @@ function formatEntityType(value: string): string {
   return labels[value] ?? value;
 }
 
+// ── 语义检索：用 LLM 做 relevance ranking ──
+
+async function semanticSearchFindings(
+  question: string,
+  findings: Array<any>,
+  runtimeModel: RuntimeModelConfig
+): Promise<number[]> {
+  if (!findings.length) return [];
+  if (findings.length <= 10) return findings.map((_, i) => i); // 少量 finding 全返回
+
+  // 构建简洁的 finding 列表供 LLM 筛选
+  const findingList = findings.map((f, i) =>
+    `${i}|[${f.severity}] ${f.rule_id} ${f.rule_name}|${f.voucher_no ?? '-'}|${f.account_name ?? '-'}|${f.recommendation?.slice(0, 40) ?? '-'}`
+  ).join('\n');
+
+  try {
+    const response = await fetch(
+      `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${runtimeModel.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: runtimeModel.model,
+          temperature: 0,
+          max_tokens: 200,
+          messages: [{
+            role: 'user',
+            content: `用户问题："${question}"\n\n以下是finding列表（格式：序号|等级|规则|凭证号|科目|建议）：\n${findingList}\n\n请选出与用户问题最相关的finding序号（最多10个），用逗号分隔返回，只返回数字如"0,3,7,12"。不要解释。`
+          }]
+        })
+      }
+    );
+    const data = await response.json().catch(() => ({}));
+    const text = data.choices?.[0]?.message?.content?.trim() ?? '';
+    const indices = text.match(/\d+/g)?.map(Number).filter(n => n >= 0 && n < findings.length) ?? [];
+    if (data.usage) logUsage(runtimeModel.model, data.usage, calcCost(runtimeModel.model, data.usage));
+    return indices.slice(0, 10);
+  } catch {
+    return []; // 失败时回退到关键词匹配
+  }
+}
+
 // ── 动态上下文构造器：按用户问题检索相关 Finding ──
 
-function buildAuditContext(question: string, report: CheckReport, params: AskModelParams): string {
+function buildAuditContext(question: string, report: CheckReport, params: AskModelParams, semanticIndices?: number[]): string {
   if (!report || !report.findings?.length) return '';
 
   const ctx = params.context;
