@@ -82,6 +82,38 @@ def run_anomaly_checks(
         except ImportError:
             pass
 
+    # 4b. 联动模型综合评分（依赖联动模型结果）
+    if cap.can_run_linkage:
+        try:
+            from .linkage import run_linkage_models
+            from .composite_scorer import compute_composite_score
+            linkage_config = _load_linkage_config()
+            current_agg = _build_account_agg(lines, balance_accounts)
+            prev_agg = _build_account_agg(effective_history or [], None)
+            all_results: list[Any] = []
+            # 只计算一次所有联动模型用于评分
+            for model_id in ["K1", "K2", "K3", "K4", "K5", "K6"]:
+                models_cfg = linkage_config.get("models", {})
+                if models_cfg.get(model_id, {}).get("enabled", True):
+                    func_name = f"compute_{model_id.lower()}"
+                    try:
+                        from . import linkage as lk
+                        func = getattr(lk, func_name, None)
+                        if func:
+                            if model_id == "K5":
+                                extra = {"taxpayer_type": taxpayer_type, "industry": industry}
+                                res = func(lines, current_agg, models_cfg[model_id], **extra)
+                            else:
+                                res = func(current_agg, prev_agg, models_cfg[model_id])
+                            all_results.extend(res)
+                    except Exception:
+                        pass
+            _, _, score_finding = compute_composite_score(all_results, cap)
+            if score_finding:
+                findings.append(score_finding)
+        except ImportError:
+            pass
+
     # 5. Layer 2: 统计自适应阈值（需要 ≥6 个月历史）
     if cap.can_run_layer2_statistical and history_periods:
         try:
@@ -102,6 +134,39 @@ def run_anomaly_checks(
             f.evidence.insert(0, note)
 
     return findings
+
+
+def _build_account_agg(
+    lines: list[VoucherLine],
+    balance_accounts: list[Any] | None,
+) -> dict[str, float]:
+    """构建科目净额聚合"""
+    agg: dict[str, float] = {}
+    if balance_accounts:
+        for acc in balance_accounts:
+            name = acc.account_name.strip() if getattr(acc, 'account_name', '') else ""
+            if name:
+                agg[name] = abs(getattr(acc, 'period_debit', 0) - getattr(acc, 'period_credit', 0))
+    else:
+        for line in lines:
+            name = line.account_name.strip() if hasattr(line, 'account_name') else ""
+            if name:
+                net = abs(line.debit_amount - line.credit_amount)
+                agg[name] = agg.get(name, 0) + net
+    return agg
+
+
+def _load_linkage_config() -> dict[str, Any]:
+    from functools import lru_cache
+    import yaml
+    from pathlib import Path
+
+    @lru_cache(maxsize=1)
+    def _load():
+        config_path = Path(__file__).parent.parent / "config" / "anomaly_detection" / "linkage_models.yaml"
+        with open(config_path, "r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    return _load()
 
 
 def _resolve_history(

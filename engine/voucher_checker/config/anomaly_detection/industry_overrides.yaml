@@ -1,0 +1,125 @@
+# 行业差异化阈值覆盖
+# 制造业和服务业在成本结构、季节性、资金周转上差异显著
+# 本文件覆盖 account_thresholds.yaml 中的默认值
+
+# ============================================================
+# 制造业覆盖
+# ============================================================
+manufacturing:
+  description: 制造业（含一般工贸、来料加工）
+  characteristics:
+    - 存货周转较慢（原材料→在产品→产成品→销售，周期1-3月）
+    - 固定资产占比高，折旧稳定
+    - 制造费用归集要素多（工资/折旧/水电/物料）
+    - 成本结转集中在月末
+    - 增值税税率 13%，出口退税常见
+
+  linkage_overrides:
+    K2:  # 成本-存货联动
+      normal_range: [0.7, 1.3]   # 放宽下限（制造业存货周转慢）
+    K5:  # 收入-税费联动
+      tax_rate: 0.13
+
+  account_overrides:
+    原材料:
+      layer1:
+        huanbi_threshold: 25     # 放宽（月度采购波动大）
+        tongbi_threshold: 30
+    库存商品:
+      layer1:
+        huanbi_threshold: 25
+        tongbi_threshold: 30
+    生产成本:
+      layer1:
+        huanbi_threshold: 30     # 月末归集后结转，波动大
+        tongbi_threshold: 35
+    制造费用:
+      layer1:
+        huanbi_threshold: 25
+        tongbi_threshold: 30
+    固定资产:
+      layer1:
+        huanbi_threshold: 8      # 收紧（制造业固定资产应稳定）
+        tongbi_threshold: 12
+    累计折旧:
+      layer1:
+        huanbi_threshold: 8
+        tongbi_threshold: 12
+
+# ============================================================
+# 服务业覆盖
+# ============================================================
+service:
+  description: 服务业（含鉴证咨询、信息技术服务、租赁）
+  characteristics:
+    - 人力成本占比高（40-80%）
+    - 存货极少或无
+    - 预收/合同负债常见（跨期服务）
+    - 增值税税率 6%（一般纳税人），简易计税 3%
+    - 收入确认时点判断复杂
+
+  linkage_overrides:
+    K1:  # 收入-应收联动
+      normal_range: [0.6, 1.4]   # 放宽（服务业应收回款波动大）
+    K2:  # 成本-存货联动
+      enabled: false             # 服务业通常无存货，关闭 K2
+    K5:  # 收入-税费联动
+      tax_rate: 0.06
+      normal_range: [0.93, 1.07] # 6%税率下略放宽（简易计税/免税混杂）
+
+  account_overrides:
+    应收账款:
+      layer1:
+        huanbi_threshold: 25     # 放宽（项目制回款不均衡）
+        tongbi_threshold: 30
+    预收账款:
+      layer1:
+        huanbi_threshold: 30     # 放宽（服务业预收常见）
+        tongbi_threshold: 35
+    合同负债:
+      layer1:
+        huanbi_threshold: 30
+        tongbi_threshold: 35
+    应付职工薪酬:
+      layer1:
+        huanbi_threshold: 20     # 人力密集型，放宽
+        tongbi_threshold: 25
+        absolute_threshold: 500000
+    管理费用:
+      layer1:
+        huanbi_threshold: 20
+        tongbi_threshold: 25
+    主营业务收入:
+      layer1:
+        huanbi_threshold: 25     # 项目制收入波动
+        tongbi_threshold: 30
+    主营业务成本:
+      layer1:
+        huanbi_threshold: 25
+
+# ============================================================
+# 其他行业覆盖（预留，第3阶段实现）
+# ============================================================
+retail:
+  description: 零售业（预留）
+  linkage_overrides:
+    K2:
+      normal_range: [0.6, 1.4]
+    K5:
+      tax_rate: 0.13
+
+construction:
+  description: 建筑业（预留）
+  linkage_overrides:
+    K5:
+      tax_rate: 0.09
+  account_overrides:
+    工程施工:
+      layer1:
+        huanbi_threshold: 40
+
+technology:
+  description: 科技公司（预留）
+  linkage_overrides:
+    K5:
+      tax_rate: 0.06

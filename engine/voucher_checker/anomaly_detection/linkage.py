@@ -60,8 +60,25 @@ def run_linkage_models(
         results = compute_k5(lines, current_agg, models["K5"], taxpayer_type, industry)
         findings.extend(_linkage_results_to_findings(results, models["K5"]))
 
-    # K2-K4, K6: 第2轮激活
-    # (框架已就绪，调用 compute_k2/k3/k4/k6 即可)
+    # K2: 成本-存货联动（制造业核心）
+    if models.get("K2", {}).get("enabled", True):
+        results = compute_k2(current_agg, prev_agg, models["K2"])
+        findings.extend(_linkage_results_to_findings(results, models["K2"]))
+
+    # K3: 成本-应付联动
+    if models.get("K3", {}).get("enabled", True):
+        results = compute_k3(current_agg, prev_agg, models["K3"])
+        findings.extend(_linkage_results_to_findings(results, models["K3"]))
+
+    # K4: 费用-薪酬联动
+    if models.get("K4", {}).get("enabled", True):
+        results = compute_k4(current_agg, prev_agg, models["K4"])
+        findings.extend(_linkage_results_to_findings(results, models["K4"]))
+
+    # K6: 现金流-利润联动
+    if models.get("K6", {}).get("enabled", True):
+        results = compute_k6(current_agg, prev_agg, models["K6"])
+        findings.extend(_linkage_results_to_findings(results, models["K6"]))
 
     return findings
 
@@ -185,6 +202,166 @@ def compute_k5(
 
 
 # ============================================================
+# K2: 成本-存货联动
+# ============================================================
+
+def compute_k2(
+    current_agg: dict[str, float],
+    prev_agg: dict[str, float],
+    model_config: dict[str, Any],
+) -> list[LinkageResult]:
+    """K2 = Δ存货 / Δ营业成本"""
+    results: list[LinkageResult] = []
+    normal_range = tuple(model_config.get("normal_range", [0.8, 1.2]))
+
+    inv_change = _get_account_change(
+        current_agg, prev_agg,
+        ["原材料", "库存商品", "生产成本", "在产品"],
+    )
+    cogs_change = _get_account_change(current_agg, prev_agg, ["主营业务成本"])
+
+    if cogs_change == 0:
+        return results
+
+    k_value = inv_change / cogs_change if cogs_change != 0 else 0
+    is_anomalous = not (normal_range[0] <= k_value <= normal_range[1])
+    direction = _k_direction(k_value, normal_range)
+
+    results.append(LinkageResult(
+        model_id="K2", model_name="成本-存货联动",
+        k_value=round(k_value, 3), normal_range=normal_range,
+        deviation=_compute_deviation(k_value, normal_range),
+        is_anomalous=is_anomalous, direction=direction,
+        numerator_value=inv_change, denominator_value=cogs_change,
+        evidence=[
+            f"存货变动率：{inv_change:.1%}",
+            f"营业成本变动率：{cogs_change:.1%}",
+            f"弹性系数 K2 = {k_value:.2f}（正常区间 [{normal_range[0]}, {normal_range[1]}]）",
+        ],
+    ))
+    return results
+
+
+# ============================================================
+# K3: 成本-应付联动
+# ============================================================
+
+def compute_k3(
+    current_agg: dict[str, float],
+    prev_agg: dict[str, float],
+    model_config: dict[str, Any],
+) -> list[LinkageResult]:
+    """K3 = Δ应付账款 / Δ营业成本"""
+    results: list[LinkageResult] = []
+    normal_range = tuple(model_config.get("normal_range", [0.8, 1.2]))
+
+    ap_change = _get_account_change(current_agg, prev_agg, ["应付账款"])
+    cogs_change = _get_account_change(current_agg, prev_agg, ["主营业务成本"])
+
+    if cogs_change == 0:
+        return results
+
+    k_value = ap_change / cogs_change if cogs_change != 0 else 0
+    is_anomalous = not (normal_range[0] <= k_value <= normal_range[1])
+    direction = _k_direction(k_value, normal_range)
+
+    results.append(LinkageResult(
+        model_id="K3", model_name="成本-应付联动",
+        k_value=round(k_value, 3), normal_range=normal_range,
+        deviation=_compute_deviation(k_value, normal_range),
+        is_anomalous=is_anomalous, direction=direction,
+        numerator_value=ap_change, denominator_value=cogs_change,
+        evidence=[
+            f"应付账款变动率：{ap_change:.1%}",
+            f"营业成本变动率：{cogs_change:.1%}",
+            f"弹性系数 K3 = {k_value:.2f}（正常区间 [{normal_range[0]}, {normal_range[1]}]）",
+        ],
+    ))
+    return results
+
+
+# ============================================================
+# K4: 费用-薪酬联动
+# ============================================================
+
+def compute_k4(
+    current_agg: dict[str, float],
+    prev_agg: dict[str, float],
+    model_config: dict[str, Any],
+) -> list[LinkageResult]:
+    """K4 = Δ管理费用 / (Δ应付职工薪酬 + Δ累计折旧)"""
+    results: list[LinkageResult] = []
+    normal_range = tuple(model_config.get("normal_range", [0.9, 1.1]))
+
+    admin_change = _get_account_change(current_agg, prev_agg, ["管理费用"])
+    payroll_change = _get_account_change(current_agg, prev_agg, ["应付职工薪酬"])
+    depr_change = _get_account_change(current_agg, prev_agg, ["累计折旧"])
+
+    denom = payroll_change + depr_change
+    if denom == 0:
+        return results
+
+    k_value = admin_change / denom
+    is_anomalous = not (normal_range[0] <= k_value <= normal_range[1])
+    direction = _k_direction(k_value, normal_range)
+
+    results.append(LinkageResult(
+        model_id="K4", model_name="费用-薪酬联动",
+        k_value=round(k_value, 3), normal_range=normal_range,
+        deviation=_compute_deviation(k_value, normal_range),
+        is_anomalous=is_anomalous, direction=direction,
+        numerator_value=admin_change, denominator_value=denom,
+        evidence=[
+            f"管理费用变动率：{admin_change:.1%}",
+            f"应付职工薪酬变动 + 折旧变动：{denom:.1%}",
+            f"弹性系数 K4 = {k_value:.2f}（正常区间 [{normal_range[0]}, {normal_range[1]}]）",
+        ],
+    ))
+    return results
+
+
+# ============================================================
+# K6: 现金流-利润联动
+# ============================================================
+
+def compute_k6(
+    current_agg: dict[str, float],
+    prev_agg: dict[str, float],
+    model_config: dict[str, Any],
+) -> list[LinkageResult]:
+    """K6 = 银行存款变动 / 净利润变动（代理经营活动现金流/净利润）
+
+    无银行对账单时以银行存款变动作为现金流的代理指标。
+    """
+    results: list[LinkageResult] = []
+    normal_range = tuple(model_config.get("normal_range", [0.5, 2.0]))
+
+    cash_change = _get_account_change(current_agg, prev_agg, ["银行存款"])
+    profit_change = _get_account_change(current_agg, prev_agg, ["本年利润"])
+
+    if profit_change == 0:
+        return results
+
+    k_value = cash_change / profit_change
+    is_anomalous = not (normal_range[0] <= k_value <= normal_range[1])
+    direction = _k_direction(k_value, normal_range)
+
+    results.append(LinkageResult(
+        model_id="K6", model_name="现金流-利润联动",
+        k_value=round(k_value, 3), normal_range=normal_range,
+        deviation=_compute_deviation(k_value, normal_range),
+        is_anomalous=is_anomalous, direction=direction,
+        numerator_value=cash_change, denominator_value=profit_change,
+        evidence=[
+            f"银行存款变动率（现金流代理）：{cash_change:.1%}",
+            f"净利润变动率：{profit_change:.1%}",
+            f"弹性系数 K6 = {k_value:.2f}（正常区间 [{normal_range[0]}, {normal_range[1]}]）",
+        ],
+    ))
+    return results
+
+
+# ============================================================
 # 辅助函数
 # ============================================================
 
@@ -229,6 +406,15 @@ def _get_account_change(
         return cur_total  # 新科目，变动率 = 当期值
 
     return (cur_total - prev_total) / prev_total
+
+
+def _k_direction(k_value: float, normal_range: tuple[float, float]) -> str:
+    """判断 K 值方向"""
+    if k_value > normal_range[1]:
+        return "above"
+    if k_value < normal_range[0]:
+        return "below"
+    return "normal"
 
 
 def _compute_deviation(k_value: float, normal_range: tuple[float, float]) -> float:

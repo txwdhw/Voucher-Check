@@ -1,0 +1,66 @@
+# 第二层统计自适应阈值参数
+# 数据积累 ≥6 个月后自动启用，替代固定百分比阈值
+
+# ============================================================
+# 基础统计参数
+# ============================================================
+rolling_window_months: 12        # 滚动窗口（月）
+min_history_for_layer2: 6       # 启用 Layer2 的最小历史月数
+min_history_for_full: 12        # 全量能力（含季节修正）所需月数
+min_history_for_trend: 18       # 趋势修正所需月数
+
+# ============================================================
+# z 值配置（标准差倍数）
+# ============================================================
+# z=1.5：覆盖 ~86%，误报率约 13.4%，适合高波动科目
+# z=2.0：覆盖 ~95%，误报率约 4.6%，标准配置
+# z=2.5：覆盖 ~99%，误报率约 6.8%，适合关键科目（参考 Frontiers 2025）
+z_values:
+  default:
+    warning: 1.5     # 提示线
+    alert: 2.0       # 预警线
+    critical: 2.5    # 告警线
+
+  # 按波动性细分的 z 值
+  by_volatility:
+    stable:
+      warning: 2.0
+      alert: 2.5
+      critical: 3.0
+    medium:
+      warning: 1.5
+      alert: 2.0
+      critical: 2.5
+    high:
+      warning: 1.5
+      alert: 2.0
+      critical: 2.5
+
+# ============================================================
+# 季节修正参数
+# ============================================================
+seasonal_correction:
+  enabled: true
+  min_history_months: 12
+  method: multiplicative   # multiplicative | additive
+  # multiplicative: r' = r / S_j
+  # additive: r' = r - (S_j - 1.0)
+  min_seasonal_strength: 1.2  # S_j > 1.2 或 < 0.8 才启用修正
+
+# ============================================================
+# 趋势修正参数
+# ============================================================
+trend_correction:
+  enabled: true
+  min_history_months: 18
+  method: rolling_baseline  # rolling_baseline | linear_detrend
+  # rolling_baseline: 只用最近12个月数据
+  # linear_detrend: 对余额做线性回归，用残差σ替代原始σ
+
+# ============================================================
+# 最小变动过滤（控制误报量）
+# ============================================================
+minimum_filters:
+  min_absolute_change: 5000.0    # 最小绝对变动额（元）
+  min_change_pct: 3.0            # 最小变动百分比
+  skip_zero_activity: true       # 两期都为零的科目跳过
