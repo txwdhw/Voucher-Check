@@ -96,22 +96,39 @@ def run_hard_rules(
 # ============================================================
 
 def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
-    """校验 资产 = 负债 + 所有者权益"""
+    """校验 资产 = 负债 + 所有者权益
+
+    按科目类别使用方向感知的净值计算：
+    - 资产类：借方余额为正（ending_debit - ending_credit），备抵科目贷方余额自动为负
+    - 负债类：贷方余额为正（ending_credit - ending_debit）
+    - 权益类：贷方余额为正（ending_credit - ending_debit）
+    """
     if not balance_accounts:
         return []
 
     assets, liabilities, equity = 0.0, 0.0, 0.0
+    unmatched_count = 0
     for acc in balance_accounts:
         name = acc.account_name.strip() if acc.account_name else ""
         profile = find_account_profile(name, industry)
-        ending = abs(acc.ending_debit - acc.ending_credit)
         cat = profile.category
         if cat == "asset":
-            assets += ending
+            # 借方为正，贷方为负 → 备抵科目（坏账准备/累计折旧等）自动扣减
+            assets += acc.ending_debit - acc.ending_credit
         elif cat == "liability":
-            liabilities += ending
+            # 贷方为正
+            liabilities += acc.ending_credit - acc.ending_debit
         elif cat == "equity":
-            equity += ending
+            # 贷方为正
+            equity += acc.ending_credit - acc.ending_debit
+        else:
+            # 未匹配科目：按余额绝对值分摊到资产（保守处理，避免遗漏）
+            unmatched_count += 1
+            net = acc.ending_debit - acc.ending_credit
+            if net > 0:
+                assets += net
+            else:
+                liabilities += abs(net)
 
     if assets == 0 and liabilities == 0 and equity == 0:
         return []
@@ -138,6 +155,7 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
                 f"负债合计：{liabilities:,.2f}",
                 f"所有者权益合计：{equity:,.2f}",
                 f"差额：{diff:,.2f}（{pct:.2f}%）",
+                f"（备抵科目贷方余额已自动扣减资产{'' if unmatched_count == 0 else f'，{unmatched_count}个科目未匹配分类已按方向分摊'}）",
             ],
             calculation=f"资产 ({assets:,.2f}) - (负债 ({liabilities:,.2f}) + 权益 ({equity:,.2f})) = {diff:,.2f}",
             recommendation="逐科目核查资产负债表各项目余额，重点检查：1) 是否遗漏科目 2) 方向是否录入错误 3) 期初余额是否结转正确。",
