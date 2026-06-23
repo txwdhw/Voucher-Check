@@ -190,6 +190,8 @@ export interface AskModelParams {
     accountingStandard?: string;
     entityType?: string;
     report?: CheckReport | null;
+    /** 数据快照路径（供LLM query_financial_data工具使用） */
+    dataSnapshotPath?: string;
   };
 }
 

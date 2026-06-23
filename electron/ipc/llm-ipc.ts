@@ -144,7 +144,9 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     try {
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       // 设置数据快照路径（供 Financial Data Query 工具使用）
-      const snapshotPath = params.context?.report?.data_snapshot_path || '';
+      const snapshotPath = params.context?.dataSnapshotPath
+        || params.context?.report?.data_snapshot_path
+        || '';
       if (snapshotPath) setDataSnapshotPath(snapshotPath);
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const modelCap = getModelCapability(runtimeModel.id);

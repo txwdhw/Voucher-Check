@@ -424,9 +424,11 @@ def preview_import(params: dict[str, Any]) -> dict[str, Any]:
         if not voucher_result.import_errors:
             result["import_errors"].append({"message": "凭证文件未读取到可检查的分录。"})
 
+    balance_accounts_for_snapshot = None
     if balance_file:
         try:
             balance_result = import_balance_file(balance_file["path"])
+            balance_accounts_for_snapshot = balance_result.accounts
             result["balance_account_count"] = len(balance_result.accounts)
             result["import_errors"].extend(
                 {"message": f"余额表：{error.get('message', '导入失败')}", **({"row": error["row"]} if "row" in error else {})}
@@ -450,6 +452,26 @@ def preview_import(params: dict[str, Any]) -> dict[str, Any]:
                 )
         except Exception as exc:  # noqa: BLE001
             result["import_errors"].append({"message": f"银行流水：{exc}"})
+
+    # 保存数据快照（导入时就生成，不依赖完整检查）
+    data_snapshot_path = params.get("dataSnapshotPath") or ""
+    if data_snapshot_path and voucher_result.lines:
+        try:
+            from voucher_checker.checker import save_data_snapshot
+            file_types: dict[str, str] = {}
+            for f in files:
+                file_types[f.get("name") or f.get("path") or ""] = f.get("type") or "unknown"
+            source_files = list({ln.source_file for ln in voucher_result.lines if ln.source_file})
+            save_data_snapshot(
+                lines=voucher_result.lines,
+                balance_accounts=balance_accounts_for_snapshot,
+                output_path=data_snapshot_path,
+                source_files=source_files,
+                file_types=file_types,
+            )
+            result["data_snapshot_path"] = data_snapshot_path
+        except Exception:
+            pass
 
     if result["import_errors"]:
         result["ok"] = False

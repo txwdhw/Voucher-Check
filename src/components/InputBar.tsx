@@ -228,7 +228,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
               taxpayerType: activeClient?.taxpayerType,
               accountingStandard: activeClient?.accountingStandard,
               entityType: activeClient?.entityType,
-              report: activeReport
+              report: activeReport,
+              dataSnapshotPath: activeFolder ? `${activeFolder.periodPath}/imported_data.json` : '',
             }
           },
           (chunk) => {
