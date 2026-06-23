@@ -174,6 +174,20 @@ export class EngineManager {
     return client.request('batch.list', this.withBatchDb({}));
   }
 
+  async exportThresholdTemplate(industry: string, outputPath: string): Promise<{ ok: boolean; path: string }> {
+    const client = await this.ensureClient();
+    return client.request('template.export', { industry, outputPath });
+  }
+
+  async importThresholdOverrides(
+    filePath: string,
+    industry: string,
+    outputPath: string
+  ): Promise<{ ok: boolean; count: number; overrides: Record<string, unknown>; errors: string[]; path: string }> {
+    const client = await this.ensureClient();
+    return client.request('template.import', { filePath, industry, outputPath });
+  }
+
   async cancelCurrentTask() {
     if (this.client) {
       await this.client.request('engine.cancel', {});

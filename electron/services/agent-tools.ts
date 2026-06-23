@@ -248,19 +248,82 @@ async function readWebPage(prompt: string) {
   return [`网页：${urlText}`, title ? `标题：${title}` : '', `正文摘录：\n${plainText}`].filter(Boolean).join('\n\n');
 }
 
-async function searchWeb(prompt: string) {
-  const query = extractSearchQuery(prompt);
+async function searchWebByQuery(query: string) {
   const results = await searchDuckDuckGo(query);
   if (!results.length) {
     return `没有搜索到可用结果。查询词：${query}`;
   }
+  return formatSearchResults(query, results);
+}
 
+export async function searchWeb(prompt: string, explicitQuery?: string) {
+  const query = explicitQuery || extractSearchQuery(prompt);
+
+  // 1. OneSearch MCP (stdio) — 多引擎聚合，最优先
+  const mcpResult = await tryOneSearchMcp(query);
+  if (mcpResult) return mcpResult;
+
+  // 2. Bing REST API — 官方接口，需 Azure Key，国内可用
+  const bingApiResult = await tryBingApi(query);
+  if (bingApiResult) return bingApiResult;
+
+  // 3. Bing HTML 抓取 — 免费无需 Key
+  const bingHtmlResults = await searchBingHtml(query).catch(() => []);
+  if (bingHtmlResults.length) {
+    return formatSearchResults(query, bingHtmlResults);
+  }
+
+  // 4. DuckDuckGo — 最终回退
+  const ddgResults = await searchDuckDuckGo(query).catch(() => []);
+  if (ddgResults.length) {
+    return formatSearchResults(query, ddgResults);
+  }
+
+  return `没有搜索到可用结果。查询词：${query}`;
+}
+
+async function tryOneSearchMcp(query: string) {
+  const server = await getRuntimeMcpServerConfig('one-search');
+  if (!server) return null;
+  try {
+    const raw = await callRemoteMcpTool(server, server.toolName || undefined, { query, count: 5 });
+    return raw ? `联网搜索结果（OneSearch）：${query}\n${raw}` : null;
+  } catch { return null; }
+}
+
+async function tryBingApi(query: string) {
+  const server = await getRuntimeMcpServerConfig('bing-search');
+  if (!server || !server.enabled || !server.authToken) return null;
+  try {
+    const url = new URL(server.url || 'https://api.bing.microsoft.com/v7.0/search');
+    url.searchParams.set('q', query);
+    url.searchParams.set('count', '5');
+    url.searchParams.set('mkt', 'zh-CN');
+    url.searchParams.set('textFormat', 'Raw');
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const response = await fetch(url.toString(), {
+      signal: controller.signal,
+      headers: { 'Ocp-Apim-Subscription-Key': server.authToken, Accept: 'application/json' }
+    });
+    clearTimeout(timer);
+
+    if (!response.ok) return null;
+    const data = (await response.json()) as { webPages?: { value?: Array<{ name: string; url: string; snippet: string }> } };
+    const pages = data.webPages?.value ?? [];
+    if (!pages.length) return null;
+
+    const results = pages.map(p => ({ title: p.name, snippet: p.snippet, url: p.url }));
+    return `联网搜索结果（Bing API）：${query}\n${formatSearchResults(query, results)}`;
+  } catch { return null; }
+}
+
+function formatSearchResults(query: string, results: Array<{ title: string; snippet: string; url: string }>) {
   return [
-    `联网搜索结果：${query}`,
+    `搜索词：${query}`,
     ...results.slice(0, 6).map((result, index) =>
-      [`${index + 1}. ${result.title}`, result.snippet ? `摘要：${result.snippet}` : '', `链接：${result.url}`]
-        .filter(Boolean)
-        .join('\n')
+      `${index + 1}. **[${result.title}](${result.url})**\n   ${result.snippet || ''}`
     )
   ].join('\n\n');
 }
@@ -431,41 +494,51 @@ async function searchDuckDuckGoInstant(query: string) {
 }
 
 async function searchBingHtml(query: string) {
-  const url = new URL('https://www.bing.com/search');
-  url.searchParams.set('q', query);
-  url.searchParams.set('setlang', 'zh-CN');
-  url.searchParams.set('cc', 'CN');
-
-  const response = await fetch(url, {
+  const response = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-CN&cc=CN`, {
     headers: {
       'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36'
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
     }
   });
   if (!response.ok) {
-    throw new Error(`搜索失败：HTTP ${response.status}`);
+    throw new Error(`Bing HTTP ${response.status}`);
   }
 
   const html = await response.text();
+
   const results: Array<{ title: string; snippet: string; url: string }> = [];
+  const seen = new Set<string>();
+
+  // 策略 1：Bing 经典 b_algo 结构
   const items = html.match(/<li class="b_algo"[\s\S]*?<\/li>/gi) ?? [];
   for (const item of items) {
-    const linkMatch = item.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!linkMatch?.[1] || !linkMatch?.[2]) {
-      continue;
-    }
-    const snippet =
-      item.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] ??
-      item.match(/<div class="b_caption"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] ??
-      '';
+    const linkMatch = item.match(/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch?.[1] || seen.has(linkMatch[1])) continue;
+    seen.add(linkMatch[1]);
+    const snippet = (item.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? '').replace(/<[^>]+>/g, '');
     results.push({
       title: htmlToText(linkMatch[2]).slice(0, 120),
-      snippet: htmlToText(snippet).slice(0, 260),
-      url: decodeHtml(linkMatch[1])
+      snippet: htmlToText(snippet || linkMatch[2]).slice(0, 260),
+      url: linkMatch[1]
     });
   }
 
-  return dedupeResults(results);
+  // 策略 2：宽松匹配——任意 h2 里的搜索结果链接（Bing 新版可能用不同结构）
+  if (results.length < 3) {
+    const loosePattern = /<h2[^>]*>\s*<a\s+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>\s*<\/h2>/gi;
+    let match;
+    while ((match = loosePattern.exec(html)) !== null) {
+      if (seen.has(match[1])) continue;
+      seen.add(match[1]);
+      results.push({
+        title: htmlToText(match[2]).slice(0, 120),
+        snippet: htmlToText(match[2]),
+        url: match[1]
+      });
+    }
+  }
+
+  return results;
 }
 
 function extractLocation(prompt: string) {
@@ -736,6 +809,20 @@ export const TAX_TOOL_DEFINITIONS = [
         required: ['finding_id', 'reason']
       }
     }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'web_search',
+      description: '搜索互联网获取最新信息。用于查询实时新闻、政策变化、行业动态、市场数据等需要联网才能获取的内容。返回搜索结果摘要和链接。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '搜索关键词，用中文描述要搜索的内容' }
+        },
+        required: ['query']
+      }
+    }
   }
 ];
 
@@ -762,6 +849,8 @@ export async function executeTaxTool(
       return comparePeriods();
     case 'generate_report_section':
       return generateReportSection(args.section_type);
+    case 'web_search':
+      return searchWebByQuery(args.query ?? '');
     case 'create_exemption':
       return createExemptionRequest(args.finding_id, args.reason, args.operator);
     default:

@@ -157,10 +157,16 @@ def run_combined_checks(
         except Exception:
             pass  # 异常检测失败不影响主检查流程
 
-    # 应用严重等级覆盖
+    # 应用组合级别的严重等级覆盖
     for f in findings:
         if f.rule_id in severity_overrides:
             f.severity = severity_overrides[f.rule_id]  # type: ignore[assignment]
+
+    # 应用客户级别的严重等级覆盖（优先级高于组合级别）
+    for f in findings:
+        client_override = override_index.get(f.rule_id)
+        if client_override and "severity" in client_override:
+            f.severity = client_override["severity"]  # type: ignore[assignment]
 
     # SV - 行业刚性凭证
     if "L2" in layer_set:
@@ -273,17 +279,36 @@ def _merge_threshold(
     layer: str,
     rule_id: str,
 ) -> dict[str, Any]:
-    """合并规则 params 和全局 thresholds"""
+    """合并规则 params 和全局 thresholds，客户级别阈值优先级最高"""
     merged = dict(params)
     layer_cfg = thresholds.get(layer, {})
-    if not isinstance(layer_cfg, dict):
-        return merged
-    # 尝试不同的 key 命名
-    for key in (rule_id.lower(), rule_id.lower().replace("-", "_")):
-        rule_cfg = layer_cfg.get(key, {})
-        if isinstance(rule_cfg, dict):
-            for k, v in rule_cfg.items():
-                if k not in merged:
-                    merged[k] = v
-            break
+    if isinstance(layer_cfg, dict):
+        # 尝试不同的 key 命名
+        for key in (rule_id.lower(), rule_id.lower().replace("-", "_")):
+            rule_cfg = layer_cfg.get(key, {})
+            if isinstance(rule_cfg, dict):
+                for k, v in rule_cfg.items():
+                    if k not in merged:
+                        merged[k] = v
+                break
+
+    # 客户级别阈值覆盖（优先级最高）
+    client_override = merged.pop("client_override", None)
+    if isinstance(client_override, dict) and "threshold" in client_override:
+        client_threshold = client_override["threshold"]
+        # 规则主阈值 key 映射（按 rule_id → 对应 params key）
+        _THRESHOLD_KEYS: dict[str, str] = {
+            "L1-001": "gap_threshold",
+            "L1-003": "tolerance",
+            "L1-004": "amount_threshold",
+            "L1-005": "empty_ratio_threshold",
+            "L1-006": "amount_multiple",
+            "L2-TAX-G-001": "variance_threshold",
+            "L2-IND-MFG-002": "variance_threshold",
+            "L2-IND-CON-001": "variance_threshold",
+        }
+        primary_key = _THRESHOLD_KEYS.get(rule_id)
+        if primary_key and primary_key in merged:
+            merged[primary_key] = client_threshold
+
     return merged

@@ -1,6 +1,6 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
-import { TAX_TOOL_DEFINITIONS, executeTaxTool, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
+import { TAX_TOOL_DEFINITIONS, executeTaxTool, searchWeb, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 import { readFile } from 'fs/promises';
 
@@ -67,12 +67,12 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     setTaxToolContext(buildTaxContext(params));
 
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
+    const modelCap = getModelCapability(runtimeModel.id);
 
     // 检查图片支持
     if (params.images?.length) {
-      const cap = getModelCapability(runtimeModel.id);
-      if (!cap.vision) {
-        return { answer: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到智谱 GLM（支持图片），或在设置中添加支持视觉的模型。`, modelId: runtimeModel.id, model: runtimeModel.model };
+      if (!modelCap.vision) {
+        return { answer: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到支持视觉的模型。`, modelId: runtimeModel.id, model: runtimeModel.model };
       }
     }
 
@@ -88,8 +88,20 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices)
       : '';
 
-    const systemPrompt = buildSystemPrompt(params, auditCtx);
-    const userPrompt = buildUserPrompt(params, auditCtx);
+    // 联网搜索预处理：LLM 生成精准 query → 搜索 → 注入结果
+    let searchContext = '';
+    if (isSearchIntent(params.prompt)) {
+      try {
+        const query = await generateSearchQuery(params.prompt, runtimeModel);
+        const result = await searchWeb(params.prompt, query);
+        if (result && !result.startsWith('没有搜索到')) {
+          searchContext = `\n\n---\n## 联网搜索结果\n\n> ⚠️ 以下内容来自搜索引擎，请基于此信息回答用户问题。**每条引用必须标注来源链接（Markdown 格式：[来源标题](URL)）**，不得编造不存在的内容。\n\n${result}`;
+        }
+      } catch { /* 搜索失败不影响正常对话 */ }
+    }
+
+    const systemPrompt = buildSystemPrompt(params, auditCtx, modelCap.vision);
+    const userPrompt = buildUserPrompt(params, auditCtx) + searchContext;
 
     // 从临时文件读取图片
     const askImageUrls: string[] = [];
@@ -103,8 +115,9 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       }
     }
 
+    const imageHint = askImageUrls.length ? '\n\n[系统提示：用户已上传图片，请仔细查看图片内容并基于图片信息回答。]' : '';
     const userContent: MessageContent = askImageUrls.length
-      ? [{ type: 'text', text: userPrompt }, ...askImageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+      ? [{ type: 'text', text: userPrompt + imageHint }, ...askImageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
       : userPrompt;
 
     const messages: ChatMessage[] = [
@@ -131,12 +144,12 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     try {
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
+      const modelCap = getModelCapability(runtimeModel.id);
 
       // 检查图片支持
       if (params.images?.length) {
-        const cap = getModelCapability(runtimeModel.id);
-        if (!cap.vision) {
-          sender.send('llm:stream-error', { streamId, error: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到智谱 GLM（支持图片），或在设置中添加支持视觉的模型。` });
+        if (!modelCap.vision) {
+          sender.send('llm:stream-error', { streamId, error: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到支持视觉的模型。` });
           return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
         }
       }
@@ -148,6 +161,18 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         semanticIndices = await semanticSearchFindings(params.prompt, params.context.report.findings, runtimeModel).catch(() => undefined);
       }
       const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
+
+      // 联网搜索预处理：LLM 生成精准 query → 搜索 → 注入结果
+      let searchContext = '';
+      if (isSearchIntent(params.prompt)) {
+        try {
+          const query = await generateSearchQuery(params.prompt, runtimeModel);
+          const result = await searchWeb(params.prompt, query);
+          if (result && !result.startsWith('没有搜索到')) {
+            searchContext = `\n\n---\n## 联网搜索结果\n\n> ⚠️ 以下内容来自搜索引擎，请基于此信息回答用户问题。**每条引用必须标注来源链接（Markdown 格式：[来源标题](URL)）**，不得编造不存在的内容。\n\n${result}`;
+          }
+        } catch { /* 搜索失败不影响正常对话 */ }
+      }
 
       // 从临时文件读取图片
       const imageUrls: string[] = [];
@@ -164,13 +189,14 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         }
       }
 
-      const streamUserPrompt = buildUserPrompt(params, auditCtx);
+      const streamUserPrompt = buildUserPrompt(params, auditCtx) + searchContext;
+      const imageHint = imageUrls.length ? '\n\n[系统提示：用户已上传图片，请仔细查看图片内容并基于图片信息回答。]' : '';
       const streamUserContent: MessageContent = imageUrls.length
-        ? [{ type: 'text', text: streamUserPrompt }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+        ? [{ type: 'text', text: streamUserPrompt + imageHint }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
         : streamUserPrompt;
 
       const messages: ChatMessage[] = [
-        { role: 'system', content: buildSystemPrompt(params, auditCtx) },
+        { role: 'system', content: buildSystemPrompt(params, auditCtx, modelCap.vision) },
         ...buildHistoryMessages(params),
         { role: 'user', content: streamUserContent }
       ];
@@ -194,6 +220,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
 
       if (!response.ok || !response.body) {
         const errorText = await response.text().catch(() => '');
+        console.error(`[llm] HTTP ${response.status} | model=${runtimeModel.model} images=${params.images?.length ?? 0} | ${errorText}`);
         sender.send('llm:stream-error', { streamId, error: `HTTP ${response.status}: ${errorText}` });
         return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
       }
@@ -240,10 +267,14 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       }
 
       // 流正常结束但未收到 [DONE]
+      if (!fullContent) {
+        console.error(`[llm] stream finished with empty content | model=${runtimeModel.model} images=${params.images?.length ?? 0}`);
+      }
       sender.send('llm:stream-end', { streamId });
       return { answer: fullContent, modelId: runtimeModel.id, model: runtimeModel.model };
 
     } catch (error: any) {
+      console.error(`[llm] stream error | model=${params.modelId}`, error);
       sender.send('llm:stream-error', { streamId, error: error?.message ?? String(error) });
       return { answer: '', modelId: 'error', model: '' };
     }
@@ -389,7 +420,10 @@ async function askWithFunctionCalling(
   params: AskModelParams
 ): Promise<string> {
   const hasClientContext = Boolean(params.context?.clientName);
-  const tools = hasClientContext ? TAX_TOOL_DEFINITIONS : undefined;
+  // 始终提供 web_search 基础工具，客户模式下提供全部财税工具
+  const tools = hasClientContext
+    ? TAX_TOOL_DEFINITIONS
+    : TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'web_search');
   const temperature = hasClientContext ? 0.1 : 0.3;
 
   let currentMessages = [...messages];
@@ -506,7 +540,7 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
   return result;
 }
 
-function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
+function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnabled?: boolean): string {
   const ctx = params.context;
   const industryLabel = formatIndustry(ctx?.industry ?? '');
   const taxpayerLabel = formatTaxpayerType(ctx?.taxpayerType ?? '');
@@ -515,6 +549,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
 
   const systemPrompt = [
     `你是一名资深中国财税专家，拥有注册会计师和税务师资质，目前正在协助${industryLabel}行业的客户进行账务复核。`,
+    visionEnabled ? '你具备图片/截图识别能力，可以直接查看和分析用户上传的图片内容（包括截图、照片、扫描件等）。' : '',
     '',
     `## 客户背景`,
     `- 行业：${industryLabel}`,
@@ -531,6 +566,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
     '4. **实用导向**：给出可操作的处理建议（具体分录、申报表栏次、补税计算过程），而非泛泛而谈。',
     '5. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性，不给出与客户税务身份矛盾的答案。',
     '6. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
+    '7. **联网搜索**：你可以获取最新的互联网信息。当提示词中包含"联网搜索结果"时，请引用其中的具体信息和来源链接来回答问题。',
     '',
     auditCtx ? `## 当前检查报告\n${auditCtx}` : ''
   ].filter(Boolean).join('\n');
@@ -538,6 +574,59 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string): string {
   // 追加任务专用指令
   const intent = inferTaskIntent(params.prompt);
   return systemPrompt + '\n\n' + getTaskInstructions(intent);
+}
+
+// ── 联网搜索意图检测 ──
+
+function isSearchIntent(prompt: string): boolean {
+  return /搜索|搜一下|查一下|网上查|联网查|联网搜索|最新|新闻|实时|政策.*最新|今年[的的]|最近[的的]|现在[的的]|当前政策|最新政策|有什么新|最新的/.test(prompt);
+}
+
+// ── LLM 搜索查询词生成 ──
+
+async function generateSearchQuery(userPrompt: string, runtimeModel: RuntimeModelConfig): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const response = await fetch(`${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${runtimeModel.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: runtimeModel.model,
+        temperature: 0,
+        max_tokens: 80,
+        messages: [
+          {
+            role: 'system',
+            content: '你是搜索引擎查询优化器。将用户问题转化为精准的搜索关键词（中文，5-15个词）。只输出关键词，不要解释、不要标点、不要引号。'
+          },
+          { role: 'user', content: userPrompt }
+        ]
+      })
+    });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const query = data.choices?.[0]?.message?.content?.trim();
+    return query || extractSearchQueryFallback(userPrompt);
+  } catch {
+    return extractSearchQueryFallback(userPrompt);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function extractSearchQueryFallback(prompt: string): string {
+  return prompt
+    .replace(/请?帮?我?(搜索|搜一下|查一下|查一查|网上查|联网查|检索|找一下)/g, '')
+    .replace(/最新的?/g, '最新')
+    .trim()
+    .slice(0, 120);
 }
 
 // ── 任务意图识别 + 专用指令 ──
@@ -555,16 +644,16 @@ function inferTaskIntent(question: string): string {
 
 function getTaskInstructions(intent: string): string {
   const base = '## 当前任务要求\n';
-  const structured = '\n\n## 输出格式要求\n请优先使用以下结构化格式回答（方便前端渲染）：\n```json\n{"conclusion":"核心结论（1-2句）","risk_level":"HIGH|MEDIUM|LOW|INFO","basis":["引用规则ID或FindingID"],"source_refs":[{"voucher_no":"凭证号","account_name":"科目","amount":金额}],"uncertainties":["不确定的地方"],"review_actions":["建议的复核步骤"]}\n```\n如果无法确定或信息不足，在 uncertainties 中明确说明，不要编造数据。';
+  const format = '\n\n## 输出格式\n请使用 Markdown 格式回答，结构清晰。涉及结论时，在开头用**加粗**写一句核心结论。不确定的地方请用 > 引用块标注。';
 
   const instructions: Record<string, string> = {
-    summary: base + '请对当前检查报告做一个简洁的总体摘要：1) 整体评分和风险分布 2) 最严重的前3个问题 3) 需要优先处理的事项。不要逐条复述finding，要提炼归纳。' + structured,
-    risk_explain: base + '请解释为什么规则引擎会标记这个问题：1) 背后的会计逻辑和准则依据 2) 什么业务场景下会出现 3) 如果不处理会导致什么后果。必须引用具体证据，不确定处明确标注。' + structured,
-    tax_analysis: base + '请从税务合规角度分析：1) 适用的具体税法条款和文号 2) 计算是否正确 3) 是否存在少缴/多缴/漏缴风险 4) 与申报表的勾稽关系。触及红线问题时必须明确指出法律后果。' + structured,
-    cross_period: base + '请对比分析不同期间的数据变化：1) 变化的幅度和方向 2) 可能的原因（业务/季节/错误）3) 是否需要进一步调查。只基于当前已有的数据，不要假设不存在的数据。' + structured,
-    action_advice: base + '请给出可操作的处理建议：1) 具体分录（借贷科目和金额确定方法）2) 需要收集的外部资料 3) 处理优先级和时间建议。分录建议必须注明"金额需人工根据实际确定"。' + structured,
-    report_writing: base + '请生成正式的检查报告章节：1) 使用规范的财务报告语言 2) 问题按严重程度排序 3) 每个问题包含：凭证定位、证据链、改进建议 4) 结尾附改进清单。不得编造数据，所有引用必须有原始finding支撑。' + structured,
-    general: base + '请基于当前上下文回答用户问题。涉及财务数据时必须引用具体证据，不确定处必须标注。' + structured,
+    summary: base + '请对当前检查报告做一个简洁的总体摘要：1) 整体评分和风险分布 2) 最严重的前3个问题 3) 需要优先处理的事项。不要逐条复述finding，要提炼归纳。' + format,
+    risk_explain: base + '请解释为什么规则引擎会标记这个问题：1) 背后的会计逻辑和准则依据 2) 什么业务场景下会出现 3) 如果不处理会导致什么后果。必须引用具体证据，不确定处明确标注。' + format,
+    tax_analysis: base + '请从税务合规角度分析：1) 适用的具体税法条款和文号 2) 计算是否正确 3) 是否存在少缴/多缴/漏缴风险 4) 与申报表的勾稽关系。触及红线问题时必须明确指出法律后果。' + format,
+    cross_period: base + '请对比分析不同期间的数据变化：1) 变化的幅度和方向 2) 可能的原因（业务/季节/错误）3) 是否需要进一步调查。只基于当前已有的数据，不要假设不存在的数据。' + format,
+    action_advice: base + '请给出可操作的处理建议：1) 具体分录（借贷科目和金额确定方法）2) 需要收集的外部资料 3) 处理优先级和时间建议。分录建议必须注明"金额需人工根据实际确定"。' + format,
+    report_writing: base + '请生成正式的检查报告章节：1) 使用规范的财务报告语言 2) 问题按严重程度排序 3) 每个问题包含：凭证定位、证据链、改进建议 4) 结尾附改进清单。不得编造数据，所有引用必须有原始finding支撑。' + format,
+    general: base + '请基于当前上下文回答用户问题。涉及财务数据时必须引用具体证据，不确定处必须标注。' + format,
   };
   return instructions[intent] ?? instructions.general;
 }
@@ -643,7 +732,7 @@ function buildUserPrompt(params: AskModelParams, auditCtx?: string): string {
   const context = params.context;
   const hasClientContext = Boolean(context?.clientName);
   const lines = [
-    hasClientContext ? `客户：${context?.clientName}` : '当前模式：通用对话，无客户凭证上下文',
+    hasClientContext ? `客户：${context?.clientName}` : '',
     context?.period ? `期间：${context.period}` : '',
     context?.industry ? `行业：${context.industry}` : '',
     context?.taxpayerType ? `纳税人类型：${formatTaxpayerType(context.taxpayerType)}` : '',

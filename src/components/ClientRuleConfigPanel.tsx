@@ -92,6 +92,25 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
     });
   }
 
+  function setThreshold(ruleId: string, threshold: number | undefined) {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      const existing = next[ruleId];
+      if (threshold !== undefined && !isNaN(threshold)) {
+        next[ruleId] = { ...(existing || { rule_id: ruleId }), threshold };
+      } else if (existing) {
+        // 清除阈值覆盖，保留其他覆盖
+        const { threshold: _t, ...rest } = existing;
+        if (Object.keys(rest).length > 1) {
+          next[ruleId] = rest as ClientRuleOverride;
+        } else {
+          delete next[ruleId];
+        }
+      }
+      return next;
+    });
+  }
+
   function resetRule(ruleId: string) {
     setOverrides((prev) => {
       const next = { ...prev };
@@ -107,7 +126,7 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
   function save() {
     if (!activeClientId) return;
     const list = Object.values(overrides).filter(
-      (o) => o.enabled === false || o.severity
+      (o) => o.enabled === false || o.severity || o.threshold !== undefined
     );
     saveClientRuleOverrides(activeClientId, list);
     onClose();
@@ -226,6 +245,21 @@ export function ClientRuleConfigPanel({ onClose }: ClientRuleConfigPanelProps) {
                                   </option>
                                 ))}
                               </select>
+                              {rule.threshold !== undefined && rule.threshold !== null ? (
+                                <input
+                                  type="number"
+                                  className="threshold-input"
+                                  title={`全局默认阈值：${rule.threshold}`}
+                                  placeholder={`默认 ${rule.threshold}`}
+                                  value={override?.threshold ?? ''}
+                                  disabled={isDisabled}
+                                  step="any"
+                                  onChange={(e) => {
+                                    const val = e.target.value ? parseFloat(e.target.value) : undefined;
+                                    setThreshold(rule.rule_id, val);
+                                  }}
+                                />
+                              ) : null}
                               {override ? (
                                 <button
                                   type="button"

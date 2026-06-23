@@ -27,16 +27,6 @@ const emptyModel: ModelConfig = {
   apiKeyMasked: ''
 };
 
-const emptyWeatherMcp: McpServerConfig = {
-  id: 'weather',
-  name: '天气 MCP',
-  url: '',
-  transport: 'streamable-http',
-  enabled: false,
-  toolName: 'get_weather',
-  authTokenMasked: ''
-};
-
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>('model');
@@ -45,11 +35,16 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com');
   const [modelName, setModelName] = useState('deepseek-v4-pro');
   const [apiKey, setApiKey] = useState('');
+  const [editingMcpId, setEditingMcpId] = useState<string | null>(null);
   const [mcpUrl, setMcpUrl] = useState('');
-  const [mcpName, setMcpName] = useState('天气 MCP');
-  const [mcpToolName, setMcpToolName] = useState('get_weather');
+  const [mcpName, setMcpName] = useState('');
+  const [mcpToolName, setMcpToolName] = useState('');
   const [mcpToken, setMcpToken] = useState('');
   const [mcpEnabled, setMcpEnabled] = useState(false);
+  const [mcpTransport, setMcpTransport] = useState<'streamable-http' | 'stdio'>('streamable-http');
+  const [mcpCommand, setMcpCommand] = useState('');
+  const [mcpArgs, setMcpArgs] = useState('');
+  const [mcpEnvVars, setMcpEnvVars] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [mcpSaveState, setMcpSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState('');
@@ -62,9 +57,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     [selectedModelId, settings]
   );
 
-  const weatherMcp = useMemo(
-    () => settings?.mcpServers.find((server) => server.id === 'weather') ?? emptyWeatherMcp,
-    [settings]
+  const editingMcp = useMemo(
+    () => settings?.mcpServers.find((s) => s.id === editingMcpId) ?? null,
+    [settings, editingMcpId]
   );
 
   useEffect(() => {
@@ -81,14 +76,19 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }, [selectedModel]);
 
   useEffect(() => {
-    setMcpName(weatherMcp.name);
-    setMcpUrl(weatherMcp.url);
-    setMcpToolName(weatherMcp.toolName || 'get_weather');
-    setMcpEnabled(weatherMcp.enabled);
+    if (!editingMcp) return;
+    setMcpName(editingMcp.name);
+    setMcpUrl(editingMcp.url || '');
+    setMcpToolName(editingMcp.toolName || '');
+    setMcpEnabled(editingMcp.enabled);
+    setMcpTransport(editingMcp.transport === 'stdio' ? 'stdio' : 'streamable-http');
+    setMcpCommand(editingMcp.command || '');
+    setMcpArgs((editingMcp.args ?? []).join(' '));
+    setMcpEnvVars((editingMcp.envVars ?? []).join('\n'));
     setMcpToken('');
     setMcpSaveState('idle');
     setMcpErrorMessage('');
-  }, [weatherMcp]);
+  }, [editingMcp]);
 
   async function refreshSettings() {
     const nextSettings = await window.voucherAI.getSettings();
@@ -130,23 +130,41 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     }
   }
 
-  async function saveWeatherMcpConfig() {
+  async function saveMcpConfig() {
+    if (!editingMcpId) {
+      setMcpSaveState('error');
+      setMcpErrorMessage('内部错误：未选择编辑的 MCP 服务。');
+      return;
+    }
+
+    const base = editingMcp ?? { id: editingMcpId, name: '', url: '', transport: 'streamable-http' as const, enabled: false, authTokenMasked: '' };
+
     const nextConfig: McpServerConfig = {
-      ...weatherMcp,
-      id: 'weather',
-      name: mcpName.trim() || '天气 MCP',
+      ...base,
+      id: editingMcpId,
+      name: mcpName.trim() || base.name,
       url: mcpUrl.trim(),
-      transport: 'streamable-http',
+      transport: mcpTransport,
       enabled: mcpEnabled,
       toolName: mcpToolName.trim() || undefined,
+      command: mcpTransport === 'stdio' ? (mcpCommand.trim() || undefined) : undefined,
+      args: mcpTransport === 'stdio' ? mcpArgs.trim().split(/\s+/).filter(Boolean) : undefined,
+      envVars: mcpTransport === 'stdio' ? mcpEnvVars.trim().split('\n').filter(Boolean) : undefined,
       authToken: mcpToken.trim() || undefined,
-      authTokenMasked: mcpToken.trim() ? undefined : weatherMcp.authTokenMasked
+      authTokenMasked: mcpToken.trim() ? undefined : base.authTokenMasked
     };
 
-    if (nextConfig.enabled && !nextConfig.url) {
-      setMcpSaveState('error');
-      setMcpErrorMessage('启用天气 MCP 前，需要填写远程 MCP URL。');
-      return;
+    if (nextConfig.enabled) {
+      if (mcpTransport !== 'stdio' && !nextConfig.url) {
+        setMcpSaveState('error');
+        setMcpErrorMessage('启用 HTTP MCP 前，需要填写远程 URL。');
+        return;
+      }
+      if (mcpTransport === 'stdio' && !nextConfig.command) {
+        setMcpSaveState('error');
+        setMcpErrorMessage('启用 stdio MCP 前，需要填写启动命令。');
+        return;
+      }
     }
 
     setMcpSaveState('saving');
@@ -154,7 +172,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     try {
       await window.voucherAI.saveMcpServerConfig(nextConfig);
       await refreshSettings();
-      setMcpSaveState('saved');
+      setEditingMcpId(null);
     } catch (error) {
       setMcpSaveState('error');
       setMcpErrorMessage(error instanceof Error ? error.message : String(error));
@@ -295,53 +313,108 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             {activeTab === 'mcp' ? (
               <div className="settings-section settings-tab-panel">
                 <h3>工具 / MCP 服务</h3>
-                <div className="model-config-form mcp-config-form">
-                  <div className="model-config-head">
-                    <div>
-                      <strong>天气 MCP</strong>
-                      <span>{weatherMcp.enabled && weatherMcp.url ? '天气查询会优先调用远程 MCP' : '未启用时使用内置天气源降级'}</span>
+
+                {editingMcpId ? (
+                  <div className="model-config-form mcp-config-form">
+                    <div className="model-config-head">
+                      <div>
+                        <strong>{editingMcp?.name ?? '编辑 MCP 服务'}</strong>
+                        <span>传输方式：{mcpTransport === 'stdio' ? 'stdio（本地子进程）' : 'HTTP（远程）'}</span>
+                      </div>
+                      <label className="inline-toggle">
+                        <input type="checkbox" checked={mcpEnabled} onChange={(event) => setMcpEnabled(event.target.checked)} />
+                        <span>启用</span>
+                      </label>
                     </div>
-                    <label className="inline-toggle">
-                      <input type="checkbox" checked={mcpEnabled} onChange={(event) => setMcpEnabled(event.target.checked)} />
-                      <span>启用</span>
+
+                    <label>
+                      <span>服务名称</span>
+                      <input value={mcpName} placeholder="服务名称" onChange={(event) => setMcpName(event.target.value)} />
                     </label>
-                  </div>
 
-                  <label>
-                    <span>服务名称</span>
-                    <input value={mcpName} placeholder="天气 MCP" onChange={(event) => setMcpName(event.target.value)} />
-                  </label>
-                  <label>
-                    <span>远程 MCP URL</span>
-                    <input value={mcpUrl} placeholder="https://example.com/mcp" onChange={(event) => setMcpUrl(event.target.value)} />
-                  </label>
-                  <label>
-                    <span>工具名</span>
-                    <input value={mcpToolName} placeholder="get_weather" onChange={(event) => setMcpToolName(event.target.value)} />
-                  </label>
-                  <label>
-                    <span>鉴权 Token</span>
-                    <input
-                      value={mcpToken}
-                      type="password"
-                      placeholder={weatherMcp.authTokenMasked ? `已保存：${weatherMcp.authTokenMasked}` : '可选，Bearer Token'}
-                      onChange={(event) => setMcpToken(event.target.value)}
-                    />
-                  </label>
+                    <label>
+                      <span>传输方式</span>
+                      <select value={mcpTransport} onChange={(event) => setMcpTransport(event.target.value as 'streamable-http' | 'stdio')}>
+                        <option value="streamable-http">HTTP 远程</option>
+                        <option value="stdio">stdio 子进程</option>
+                      </select>
+                    </label>
 
-                  <div className="settings-save-row">
-                    <span>
-                      {mcpSaveState === 'saved'
-                        ? '天气 MCP 配置已保存。'
-                        : mcpSaveState === 'error'
-                          ? mcpErrorMessage
-                          : '远程 MCP 不可用时会自动切换到内置天气源。'}
-                    </span>
-                    <button type="button" className="primary-button" disabled={mcpSaveState === 'saving'} onClick={() => void saveWeatherMcpConfig()}>
-                      {mcpSaveState === 'saving' ? '保存中' : '保存 MCP 配置'}
-                    </button>
+                    {mcpTransport !== 'stdio' ? (
+                      <>
+                        <label>
+                          <span>远程 MCP URL</span>
+                          <input value={mcpUrl} placeholder="https://example.com/mcp" onChange={(event) => setMcpUrl(event.target.value)} />
+                        </label>
+                        <label>
+                          <span>鉴权 Token</span>
+                          <input
+                            value={mcpToken}
+                            type="password"
+                            placeholder={editingMcp?.authTokenMasked ? `已保存：${editingMcp.authTokenMasked}` : '可选，Bearer Token'}
+                            onChange={(event) => setMcpToken(event.target.value)}
+                          />
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <label>
+                          <span>启动命令</span>
+                          <input value={mcpCommand} placeholder="npx" onChange={(event) => setMcpCommand(event.target.value)} />
+                        </label>
+                        <label>
+                          <span>命令参数（空格分隔）</span>
+                          <input value={mcpArgs} placeholder="-y @modelcontextprotocol/server-brave-search" onChange={(event) => setMcpArgs(event.target.value)} />
+                        </label>
+                        <label>
+                          <span>环境变量（每行一个，KEY=VALUE）</span>
+                          <textarea
+                            value={mcpEnvVars}
+                            placeholder="BRAVE_API_KEY=your_key_here"
+                            rows={3}
+                            onChange={(event) => setMcpEnvVars(event.target.value)}
+                          />
+                        </label>
+                      </>
+                    )}
+
+                    <label>
+                      <span>工具名（可选）</span>
+                      <input value={mcpToolName} placeholder="自动发现" onChange={(event) => setMcpToolName(event.target.value)} />
+                    </label>
+
+                    <div className="settings-save-row">
+                      <span>
+                        {mcpSaveState === 'saved'
+                          ? 'MCP 配置已保存。'
+                          : mcpSaveState === 'error'
+                            ? mcpErrorMessage
+                            : mcpTransport === 'stdio'
+                              ? '首次调用时自动启动子进程。'
+                              : '远程 MCP 不可用时会自动降级到内置服务。'}
+                      </span>
+                      <button type="button" className="secondary-button" onClick={() => setEditingMcpId(null)}>返回列表</button>
+                      <button type="button" className="primary-button" disabled={mcpSaveState === 'saving'} onClick={() => void saveMcpConfig()}>
+                        {mcpSaveState === 'saving' ? '保存中' : '保存 MCP 配置'}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="mcp-server-list">
+                    {settings?.mcpServers.map((server) => (
+                      <div className={`mcp-server-row ${server.enabled ? 'enabled' : ''}`} key={server.id}>
+                        <div className="mcp-server-info">
+                          <strong>{server.name}</strong>
+                          <span>{server.transport === 'stdio' ? (server.command ?? 'npx') : (server.url || '未配置 URL')}</span>
+                        </div>
+                        <span className={`mcp-status-tag ${server.enabled && (server.url || server.command) ? 'on' : 'off'}`}>
+                          {server.enabled && (server.url || server.command) ? '已启用' : '未启用'}
+                        </span>
+                        <button type="button" className="mini-button" onClick={() => setEditingMcpId(server.id)}>编辑</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <p className="settings-boundary-note">
                   模型 Key 和 MCP Token 只保存在本机应用数据目录。天气、搜索等实时问题会优先走工具能力，不让模型凭记忆编造。

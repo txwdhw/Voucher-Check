@@ -28,8 +28,11 @@ const voucherAI = {
   saveArtifact(params) {
     return ipcRenderer.invoke('files:save-artifact', params);
   },
-  saveConversation(params) {
-    return ipcRenderer.invoke('files:save-conversation', params);
+  exportThresholdTemplate(params) {
+    return ipcRenderer.invoke('files:export-threshold-template', params);
+  },
+  importThresholdOverrides(params) {
+    return ipcRenderer.invoke('files:import-threshold-overrides', params);
   },
   runCheck(params) {
     return ipcRenderer.invoke('engine:run-check', params);

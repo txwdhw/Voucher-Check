@@ -14,15 +14,12 @@ window.addEventListener('beforeunload', () => {
     const partial = {
       clients: state.clients,
       workspaceData: state.workspaceData,
-      generalConversations: state.generalConversations,
-      activeGeneralConversationId: state.activeGeneralConversationId,
-      generalMessages: state.generalMessages,
       workspaceRoot: state.workspaceRoot,
       activeModelId: state.activeModelId,
       activeClientId: state.activeClientId,
       industry: state.industry,
     };
-    localStorage.setItem('voucher-ai-workspaces', JSON.stringify({ state: partial, version: 4 }));
+    localStorage.setItem('voucher-ai-workspaces', JSON.stringify({ state: partial, version: 5 }));
   } catch {
     // 静默失败，localStorage 可能已满
   }

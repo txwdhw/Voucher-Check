@@ -7,16 +7,15 @@ import type {
   OpenPathResult,
   SaveArtifactParams,
   SaveArtifactResult,
-  SaveConversationParams,
-  SaveConversationResult,
   WorkspaceFolder
 } from '../../src/types/api.js';
+import type { EngineManager } from '../services/engine-manager.js';
 
 type SelectPathOptions = {
   defaultPath?: string;
 };
 
-export function registerFileIpc(ipcMain: IpcMain) {
+export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) {
   ipcMain.handle('files:upload', async (_event, filePaths: string[]): Promise<FileInfo[]> => {
     return readFileInfos(filePaths);
   });
@@ -165,23 +164,56 @@ export function registerFileIpc(ipcMain: IpcMain) {
     }
   });
 
-  ipcMain.handle(
-    'files:save-conversation',
-    async (_event, params: SaveConversationParams): Promise<SaveConversationResult> => {
-      try {
-        const outputDir = path.join(params.rootPath || defaultWorkspaceRoot(), '通用对话');
-        await fs.mkdir(outputDir, { recursive: true });
-        const filePath = path.join(outputDir, `${timestamp()}-${safeSegment(params.title)}.md`);
-        await fs.writeFile(filePath, stripThinkingContent(params.markdown), 'utf8');
-        return { ok: true, path: filePath };
-      } catch (error) {
-        return {
-          ok: false,
-          message: error instanceof Error ? error.message : String(error)
-        };
+  ipcMain.handle('files:export-threshold-template', async (_event, params: { industry: string; clientName: string }): Promise<{ ok: boolean; path?: string; message?: string }> => {
+    try {
+      const result = await dialog.showSaveDialog({
+        title: '导出科目阈值模板',
+        defaultPath: path.join(app.getPath('documents'), `${safeSegment(params.clientName)}_科目阈值模板.xlsx`),
+        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+      });
+
+      if (result.canceled || !result.filePath) {
+        return { ok: false, message: '已取消导出。' };
       }
+
+      const output = await engineManager.exportThresholdTemplate(params.industry, result.filePath);
+      return { ok: output.ok, path: output.path };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
-  );
+  });
+
+  ipcMain.handle('files:import-threshold-overrides', async (_event, params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string; errors?: string[] }> => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: '导入科目阈值覆盖',
+        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+        properties: ['openFile']
+      });
+
+      if (result.canceled || !result.filePaths[0]) {
+        return { ok: false, message: '已取消导入。' };
+      }
+
+      const output = await engineManager.importThresholdOverrides(
+        result.filePaths[0],
+        params.industry,
+        params.clientOverridesPath
+      );
+
+      return {
+        ok: output.ok,
+        count: output.count,
+        message: output.ok
+          ? `成功导入 ${output.count} 个科目的阈值覆盖。`
+          : (output.errors ?? []).join('\n'),
+        errors: output.errors
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
 }
 
 async function readFileInfos(filePaths: string[]): Promise<FileInfo[]> {

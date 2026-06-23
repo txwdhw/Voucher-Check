@@ -49,7 +49,7 @@ app.whenReady().then(() => {
     userDataPath: app.getPath('userData')
   });
 
-  registerFileIpc(ipcMain);
+  registerFileIpc(ipcMain, engineManager);
   registerSettingsIpc(ipcMain);
   registerLlmIpc(ipcMain);
   registerEngineIpc(ipcMain, engineManager);

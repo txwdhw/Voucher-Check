@@ -16,8 +16,6 @@ export function ChatWorkspace() {
   const {
     clients,
     activeClientId,
-    activeGeneralConversationId,
-    generalConversations,
     setProgress,
   } = useChatStore();
 
@@ -25,11 +23,7 @@ export function ChatWorkspace() {
     () => clients.find((client) => client.id === activeClientId) ?? null,
     [activeClientId, clients]
   );
-  const activeGeneralConversation = useMemo(
-    () => generalConversations.find((conversation) => conversation.id === activeGeneralConversationId) ?? null,
-    [activeGeneralConversationId, generalConversations]
-  );
-  const workspaceTitle = activeClient ? activeClient.name : getGeneralConversationHeaderTitle(activeGeneralConversation?.title);
+  const workspaceTitle = activeClient ? activeClient.name : '';
 
   useEffect(() => {
     return window.voucherAI.onEngineProgress((nextProgress) => {
@@ -45,7 +39,7 @@ export function ChatWorkspace() {
 
   useEffect(() => {
     setActiveArtifact(null);
-  }, [activeClientId, activeGeneralConversationId, setActiveArtifact]);
+  }, [activeClientId, setActiveArtifact]);
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
@@ -101,16 +95,4 @@ export function ChatWorkspace() {
       {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} /> : null}
     </div>
   );
-}
-
-function getGeneralConversationHeaderTitle(title?: string) {
-  const trimmed = title?.trim();
-  if (!trimmed || isPlaceholderGeneralTitle(trimmed)) {
-    return '';
-  }
-  return trimmed;
-}
-
-function isPlaceholderGeneralTitle(title: string) {
-  return title === '通用对话' || title === '开始使用' || title.startsWith('新对话') || title.includes('通用');
 }

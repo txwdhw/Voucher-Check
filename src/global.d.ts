@@ -20,8 +20,6 @@ import type {
   RunCheckParams,
   SaveArtifactParams,
   SaveArtifactResult,
-  SaveConversationParams,
-  SaveConversationResult,
   WorkspaceFolder
 } from './types/api';
 
@@ -39,7 +37,8 @@ interface VoucherAIContext {
   saveWorkspaceReport(params: { periodPath: string; report: CheckReport }): Promise<string>;
   openPath(path: string): Promise<OpenPathResult>;
   saveArtifact(params: SaveArtifactParams): Promise<SaveArtifactResult>;
-  saveConversation(params: SaveConversationParams): Promise<SaveConversationResult>;
+  exportThresholdTemplate(params: { industry: string; clientName: string }): Promise<{ ok: boolean; path?: string; message?: string }>;
+  importThresholdOverrides(params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }>;
   runCheck(params: RunCheckParams): Promise<CheckReport>;
   previewImport(params: { files: FileInfo[] }): Promise<ImportPreviewResult>;
   cancelCheck(taskId: string): Promise<{ ok: true }>;

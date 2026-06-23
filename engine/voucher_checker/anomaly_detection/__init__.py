@@ -50,12 +50,14 @@ def run_anomaly_checks(
 
     # 构建统一的历史输入
     effective_history = _resolve_history(history_lines, history_periods)
+    # 提取去年同期数据（>=12 期历史时可用）
+    yoy_history = _resolve_yoy_history(history_periods)
 
     # 2. Layer 3: 硬约束规则（始终运行）
     try:
         from .layer3_hard_rules import run_hard_rules
         findings.extend(
-            run_hard_rules(lines, balance_accounts, bank_statements, config, cap)
+            run_hard_rules(lines, balance_accounts, bank_statements, config, cap, industry)
         )
     except ImportError:
         pass
@@ -65,7 +67,7 @@ def run_anomaly_checks(
         try:
             from .layer1_fixed_thresholds import check_fixed_thresholds
             findings.extend(
-                check_fixed_thresholds(lines, balance_accounts, effective_history, config, cap, industry)
+                check_fixed_thresholds(lines, balance_accounts, effective_history, config, cap, industry, yoy_history_lines=yoy_history)
             )
         except ImportError:
             pass
@@ -177,3 +179,12 @@ def _resolve_history(
     if history_periods and history_periods[0]:
         return history_periods[0]
     return history_lines
+
+
+def _resolve_yoy_history(
+    history_periods: list[list[VoucherLine]] | None,
+) -> list[VoucherLine] | None:
+    """从多期历史中提取去年同期（第 12 期前）数据用于同比检测"""
+    if history_periods and len(history_periods) >= 12 and history_periods[11]:
+        return history_periods[11]
+    return None

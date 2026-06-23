@@ -4,8 +4,7 @@
 但多个关联科目同时异常则高度可疑。
 通过"变动弹性系数K"实现交叉验证。
 
-第1轮：完整实现 K1（收入-应收）、K5（收入-税费）
-        K2-K4, K6 框架已就绪，第2轮激活
+所有 K1-K6 均已激活。行业差异化通过 industry_overrides.yaml 驱动。
 """
 
 from __future__ import annotations
@@ -25,6 +24,66 @@ from .account_classification import get_linkage_accounts
 _CONFIG_DIR = Path(__file__).parent.parent / "config" / "anomaly_detection"
 
 
+@lru_cache(maxsize=1)
+def _load_industry_overrides() -> dict[str, Any]:
+    """加载行业差异化覆盖（缓存）"""
+    path = _CONFIG_DIR / "industry_overrides.yaml"
+    if not path.exists():
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _get_industry_tax_rate(industry: str, model_config: dict[str, Any]) -> float:
+    """获取行业适用的增值税税率。
+
+    优先级：industry_overrides.yaml > linkage_models.yaml model_config > 硬编码回退
+    """
+    # 1. 检查 industry_overrides.yaml 中的 linkage_overrides
+    overrides = _load_industry_overrides()
+    industry_config = overrides.get(industry, {})
+    linkage_overrides = industry_config.get("linkage_overrides", {})
+    k5_override = linkage_overrides.get("K5", {})
+    if "tax_rate" in k5_override:
+        return float(k5_override["tax_rate"])
+
+    # 2. 检查 linkage_models.yaml 中的 model_config
+    if model_config.get("tax_rate") is not None:
+        return float(model_config["tax_rate"])
+
+    # 3. 硬编码回退
+    rates: dict[str, float] = {
+        "manufacturing": 0.13,
+        "retail": 0.13,
+        "service": 0.06,
+        "construction": 0.09,
+        "technology": 0.06,
+    }
+    return rates.get(industry, 0.13)
+
+
+def _merge_linkage_override(model_config: dict[str, Any], industry: str, model_id: str) -> dict[str, Any]:
+    """将行业级联动模型覆盖合并到模型配置中"""
+    overrides = _load_industry_overrides()
+    industry_config = overrides.get(industry, {})
+    linkage_overrides = industry_config.get("linkage_overrides", {})
+    model_override = linkage_overrides.get(model_id, {})
+
+    if not model_override:
+        return model_config
+
+    merged = dict(model_config)
+    # enabled 可被行业覆盖关闭（如服务业无存货，关闭 K2）
+    if "enabled" in model_override:
+        merged["enabled"] = model_override["enabled"]
+    # normal_range 可被行业覆盖调整
+    if "normal_range" in model_override:
+        merged["normal_range"] = model_override["normal_range"]
+    # tax_rate 已在 _get_industry_tax_rate 中处理
+
+    return merged
+
+
 def run_linkage_models(
     lines: list[VoucherLine],
     balance_accounts: list[BalanceAccount] | None,
@@ -36,11 +95,16 @@ def run_linkage_models(
 ) -> list[Finding]:
     """运行已启用的联动模型，返回 Finding 列表。
 
-    当前激活：K1, K5
+    行业差异化覆盖通过 industry_overrides.yaml 自动应用。
     """
     findings: list[Finding] = []
     linkage_config = _load_linkage_config()
-    models = linkage_config.get("models", {})
+    base_models = linkage_config.get("models", {})
+
+    # 对每个模型应用行业覆盖
+    models: dict[str, dict[str, Any]] = {}
+    for model_id, model_config in base_models.items():
+        models[model_id] = _merge_linkage_override(model_config, industry, model_id)
 
     # 聚合当期数据
     current_agg = _aggregate_by_account(lines, balance_accounts)
@@ -166,7 +230,7 @@ def compute_k5(
         return results
 
     # 适用税率
-    tax_rate = model_config.get("tax_rate") or _default_tax_rate(industry)
+    tax_rate = _get_industry_tax_rate(industry, model_config)
 
     expected_tax = revenue * tax_rate
     if expected_tax == 0:
@@ -429,17 +493,6 @@ def _compute_deviation(k_value: float, normal_range: tuple[float, float]) -> flo
 def _is_revenue_account(account_name: str) -> bool:
     kw = ("主营业务收入", "其他业务收入", "营业收入", "销售收入", "服务收入")
     return any(k in account_name for k in kw)
-
-
-def _default_tax_rate(industry: str) -> float:
-    rates = {
-        "manufacturing": 0.13,
-        "retail": 0.13,
-        "service": 0.06,
-        "construction": 0.09,
-        "technology": 0.06,
-    }
-    return rates.get(industry, 0.13)
 
 
 def _linkage_results_to_findings(

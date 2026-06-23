@@ -206,9 +206,10 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
     setRunning(true);
 
-    // 先插入占位消息用于流式更新
+    // 提前生成 msgId（处理 preload 竞态：invoke 返回值可能比 chunk IPC 事件先到达），
+    // 但不提前 addMessage——等待期间由 typing 动画提供反馈，首 token 到达时才创建气泡。
     const msgId = crypto.randomUUID();
-    addMessage({ id: msgId, role: 'assistant', content: '' });
+    let messageCreated = false;
 
     try {
       await new Promise<void>((resolve, reject) => {
@@ -232,31 +233,44 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           },
           (chunk) => {
             fullContent += chunk;
-            updateMessage(msgId, fullContent);
+            if (!messageCreated) {
+              messageCreated = true;
+              addMessage({ id: msgId, role: 'assistant', content: fullContent });
+            } else {
+              updateMessage(msgId, fullContent);
+            }
           },
           (result) => {
-            const finalAnswer = stripThinkingContent(fullContent || result.answer);
-            updateMessage(msgId, finalAnswer);
-            // 检查是否应转为产出文档
-            const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
-            if (artifact) {
-              addArtifact(artifact);
-              updateMessage(msgId, buildArtifactChatReceipt(artifact.title, artifact.type));
+            if (!messageCreated) {
+              // 无 chunk 到达（invoke 先于 IPC 事件 resolve）
+              const content = fullContent || result.answer || '模型未返回内容，请重试。';
+              addMessage({ id: msgId, role: 'assistant', content });
+            } else {
+              const finalAnswer = stripThinkingContent(fullContent || result.answer);
+              updateMessage(msgId, finalAnswer);
+              // 检查是否应转为产出文档
+              const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
+              if (artifact) {
+                addArtifact(artifact);
+                updateMessage(msgId, buildArtifactChatReceipt(artifact.title, artifact.type));
+              }
             }
             setRunning(false);
             resolve();
           },
           (error) => {
-            updateMessage(msgId, `模型调用失败：${error}`);
+            if (!messageCreated) {
+              addMessage({ id: msgId, role: 'assistant', content: `模型调用失败：${error}` });
+            } else {
+              updateMessage(msgId, `模型调用失败：${error}`);
+            }
             setRunning(false);
             resolve(); // 不 reject，让用户看到错误
           }
         );
-        // 保存 cleanup 用于可能的取消
-        setRunning(false); // streaming manages its own lifecycle
       });
     } catch (error) {
-      updateMessage(msgId, `模型调用失败：${error instanceof Error ? error.message : String(error)}`);
+      addMessage({ id: msgId, role: 'assistant', content: `模型调用失败：${error instanceof Error ? error.message : String(error)}` });
       setRunning(false);
     }
   }
@@ -540,7 +554,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
               </svg>
             </button>
-            <button className="send-icon-button" title="发送" disabled={!draft.trim() || isRunning} onClick={() => void sendMessage()}>
+            <button className="send-icon-button" title="发送" disabled={(!draft.trim() && !images.length) || isRunning} onClick={() => void sendMessage()}>
               →
             </button>
           </div>

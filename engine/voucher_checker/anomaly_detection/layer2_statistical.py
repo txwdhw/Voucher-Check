@@ -75,7 +75,7 @@ def check_statistical_thresholds(
         if current_amount < _MIN_ABSOLUTE_CHANGE:
             continue
 
-        profile = find_account_profile(account_name)
+        profile = find_account_profile(account_name, industry)
         if profile.volatility == "skip":
             continue
 

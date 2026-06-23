@@ -39,23 +39,24 @@ def run_hard_rules(
     bank_statements: list[BankStatementLine] | None,
     config: dict[str, Any],
     capability: AnomalyCapability,
+    industry: str = "manufacturing",
 ) -> list[Finding]:
     """运行全部硬约束规则。根据数据可用性自动跳过不适用的规则。"""
     findings: list[Finding] = []
 
     # R001: 会计恒等式（需余额表）
     if balance_accounts:
-        findings.extend(check_accounting_equation(balance_accounts))
+        findings.extend(check_accounting_equation(balance_accounts, industry))
 
     # R002: 余额方向异常（需余额表）
     if balance_accounts:
-        findings.extend(check_balance_direction(balance_accounts))
+        findings.extend(check_balance_direction(balance_accounts, industry))
 
     # R003: 大额红字冲销（仅需凭证）
     findings.extend(check_large_red_ink(lines))
 
     # R004: 期末异常结转（仅需凭证）
-    findings.extend(check_period_end_carry(lines))
+    findings.extend(check_period_end_carry(lines, industry))
 
     # R005: 增值税勾稽（仅需凭证）
     findings.extend(check_vat_output_linkage(lines))
@@ -94,7 +95,7 @@ def run_hard_rules(
 # R001: 会计恒等式
 # ============================================================
 
-def check_accounting_equation(balance_accounts: list[BalanceAccount]) -> list[Finding]:
+def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
     """校验 资产 = 负债 + 所有者权益"""
     if not balance_accounts:
         return []
@@ -102,7 +103,7 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount]) -> list[Fi
     assets, liabilities, equity = 0.0, 0.0, 0.0
     for acc in balance_accounts:
         name = acc.account_name.strip() if acc.account_name else ""
-        profile = find_account_profile(name)
+        profile = find_account_profile(name, industry)
         ending = abs(acc.ending_debit - acc.ending_credit)
         cat = profile.category
         if cat == "asset":
@@ -150,7 +151,7 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount]) -> list[Fi
 # R002: 科目余额方向异常
 # ============================================================
 
-def check_balance_direction(balance_accounts: list[BalanceAccount]) -> list[Finding]:
+def check_balance_direction(balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
     """检查各科目期末余额方向是否符合会计原理"""
     findings: list[Finding] = []
 
@@ -159,7 +160,7 @@ def check_balance_direction(balance_accounts: list[BalanceAccount]) -> list[Find
         if not name:
             continue
 
-        profile = find_account_profile(name)
+        profile = find_account_profile(name, industry)
         expected_dir = _DIRECTION_MAP.get(profile.category)
         if not expected_dir:
             continue
@@ -262,7 +263,7 @@ def check_large_red_ink(lines: list[VoucherLine]) -> list[Finding]:
 # R004: 期末异常结转
 # ============================================================
 
-def check_period_end_carry(lines: list[VoucherLine]) -> list[Finding]:
+def check_period_end_carry(lines: list[VoucherLine], industry: str = "") -> list[Finding]:
     """检查损益类科目月末是否结转"""
     findings: list[Finding] = []
 
@@ -285,7 +286,7 @@ def check_period_end_carry(lines: list[VoucherLine]) -> list[Finding]:
         name = line.account_name.strip()
         if not name:
             continue
-        profile = find_account_profile(name)
+        profile = find_account_profile(name, industry)
         if profile.category in pnl_categories:
             net = line.credit_amount - line.debit_amount
             pnl_agg[name] += net

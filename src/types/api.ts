@@ -137,11 +137,14 @@ export interface McpServerConfig {
   id: string;
   name: string;
   url: string;
-  transport: 'streamable-http' | 'sse';
+  transport: 'streamable-http' | 'sse' | 'stdio';
   enabled: boolean;
   toolName?: string;
   authToken?: string;
   authTokenMasked?: string;
+  command?: string;
+  args?: string[];
+  envVars?: string[];
 }
 
 export interface AppSettings {
@@ -212,18 +215,6 @@ export interface SaveArtifactParams {
 }
 
 export interface SaveArtifactResult {
-  ok: boolean;
-  path?: string;
-  message?: string;
-}
-
-export interface SaveConversationParams {
-  rootPath: string;
-  title: string;
-  markdown: string;
-}
-
-export interface SaveConversationResult {
   ok: boolean;
   path?: string;
   message?: string;
@@ -399,4 +390,6 @@ export interface ClientRuleOverride {
   rule_id: string;
   enabled?: boolean;
   severity?: Severity;
+  /** 客户级规则阈值覆盖（数值型阈值，如 tolerance / gap_threshold / amount_threshold 等） */
+  threshold?: number;
 }

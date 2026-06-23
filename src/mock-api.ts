@@ -25,8 +25,6 @@ import type {
   RunCheckParams,
   SaveArtifactParams,
   SaveArtifactResult,
-  SaveConversationParams,
-  SaveConversationResult,
   WorkspaceFolder
 } from './types/api';
 import { builtInModels } from './model-options';
@@ -117,8 +115,11 @@ export function installMockApi() {
       const extension = params.type === 'html' ? 'html' : params.type === 'markdown' ? 'md' : 'txt';
       return { ok: true, path: `browser-preview/${params.title}.${extension}` };
     },
-    async saveConversation(params: SaveConversationParams): Promise<SaveConversationResult> {
-      return { ok: true, path: `${params.rootPath}\\通用对话\\${params.title}.md` };
+    async exportThresholdTemplate(_params: { industry: string; clientName: string }): Promise<{ ok: boolean; path?: string; message?: string }> {
+      return { ok: false, message: '浏览器模式下不支持导出阈值模板，请使用桌面端。' };
+    },
+    async importThresholdOverrides(_params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }> {
+      return { ok: false, message: '浏览器模式下不支持导入阈值覆盖，请使用桌面端。' };
     },
     async runCheck(params: RunCheckParams): Promise<CheckReport> {
       const isRealJanuarySample = params.files.some((file) => file.name.includes('测试-凭证-1月'));

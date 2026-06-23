@@ -204,6 +204,27 @@ const defaultMcpServers: StoredMcpServerConfig[] = [
     enabled: false,
     toolName: 'get_weather',
     authTokenMasked: ''
+  },
+  {
+    id: 'one-search',
+    name: 'OneSearch MCP',
+    url: '',
+    transport: 'stdio',
+    enabled: false,
+    command: 'npx',
+    args: ['-y', 'one-search-mcp'],
+    envVars: [],
+    toolName: 'one_search',
+    authTokenMasked: ''
+  },
+  {
+    id: 'bing-search',
+    name: 'Bing 搜索',
+    url: 'https://api.bing.microsoft.com/v7.0/search',
+    transport: 'streamable-http',
+    enabled: false,
+    toolName: '',
+    authTokenMasked: ''
   }
 ];
 
@@ -306,7 +327,10 @@ export async function getRuntimeMcpServerConfig(id: string): Promise<RuntimeMcpS
     transport: server.transport,
     enabled: server.enabled,
     toolName: server.toolName,
-    authToken: server.encryptedAuthToken ? decryptSecret(server.encryptedAuthToken) : undefined
+    authToken: server.encryptedAuthToken ? decryptSecret(server.encryptedAuthToken) : undefined,
+    command: server.command,
+    args: server.args,
+    envVars: server.envVars
   };
 }
 

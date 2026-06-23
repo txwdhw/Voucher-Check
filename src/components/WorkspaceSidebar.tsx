@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
-import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
+import type { AccountingStandard, TaxpayerType } from '../stores/chat-store';
 import type { EntityType } from '../types/api';
 import { FieldMappingPanel } from './FieldMappingPanel';
 import { ClientRuleConfigPanel } from './ClientRuleConfigPanel';
@@ -77,15 +77,10 @@ export function WorkspaceSidebar({
   const {
     clients,
     activeClientId,
-    generalConversations,
-    activeGeneralConversationId,
     workspaceRoot,
     workspaceData,
     setWorkspaceRoot,
     setActiveClient,
-    setActiveGeneralConversation,
-    renameGeneralConversation,
-    deleteGeneralConversation,
     createClient,
     deleteClient,
     updateClientInfo,
@@ -96,7 +91,6 @@ export function WorkspaceSidebar({
   } = useChatStore();
   const [query, setQuery] = useState('');
   const [clientsOpen, setClientsOpen] = useState(true);
-  const [generalOpen, setGeneralOpen] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [clientName, setClientName] = useState('');
@@ -136,7 +130,6 @@ export function WorkspaceSidebar({
 
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
-  const [conversationMenu, setConversationMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
   const clientNameInputRef = useRef<HTMLInputElement>(null);
 
   // isCreating 切换为 true 时，输入框还未挂载到 DOM，autoFocus 不可靠 ——
@@ -177,26 +170,18 @@ export function WorkspaceSidebar({
     () => clients.find((client) => client.id === contextMenu?.clientId) ?? null,
     [clients, contextMenu]
   );
-  const visibleGeneralConversations = useMemo(() => generalConversations.slice(0, 5), [generalConversations]);
-  const menuConversation = useMemo(
-    () => generalConversations.find((conversation) => conversation.id === conversationMenu?.conversationId) ?? null,
-    [generalConversations, conversationMenu]
-  );
-
   useEffect(() => {
-    if (!contextMenu && !conversationMenu) {
+    if (!contextMenu) {
       return;
     }
 
     function closeMenu() {
       setContextMenu(null);
-      setConversationMenu(null);
     }
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setContextMenu(null);
-        setConversationMenu(null);
       }
     }
 
@@ -206,7 +191,7 @@ export function WorkspaceSidebar({
       window.removeEventListener('click', closeMenu);
       window.removeEventListener('keydown', closeOnEscape);
     };
-  }, [contextMenu, conversationMenu]);
+  }, [contextMenu]);
 
   async function chooseRoot() {
     try {
@@ -386,17 +371,41 @@ export function WorkspaceSidebar({
     deleteClient(client.id);
   }
 
-  function openConversationMenu(
-    conversationId: string,
-    event: MouseEvent<HTMLButtonElement | HTMLElement>
-  ) {
-    event.preventDefault();
-    event.stopPropagation();
-    setConversationMenu({
-      conversationId,
-      x: event.clientX,
-      y: event.clientY
-    });
+  async function exportThresholdTemplate() {
+    if (!menuClient) return;
+    try {
+      const result = await window.voucherAI.exportThresholdTemplate({
+        industry: menuClient.industry,
+        clientName: menuClient.shortName
+      });
+      if (!result.ok) {
+        alert(result.message ?? '导出失败');
+      }
+    } catch (err) {
+      alert(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async function importThresholdOverrides() {
+    if (!menuClient) return;
+    const rootPath = normalizeWorkspaceRoot(workspaceRoot);
+    const wd = workspaceData[menuClient.id];
+    const clientFolder = wd?.folder?.clientPath ?? `${rootPath}/${menuClient.shortName}`;
+    const overridesPath = `${clientFolder}/account_threshold_overrides.json`;
+
+    try {
+      const result = await window.voucherAI.importThresholdOverrides({
+        industry: menuClient.industry,
+        clientOverridesPath: overridesPath
+      });
+      if (result.ok) {
+        alert(result.message ?? `成功导入 ${result.count ?? 0} 个科目的阈值覆盖。`);
+      } else {
+        alert(result.message ?? '导入失败');
+      }
+    } catch (err) {
+      alert(`导入失败：${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   function openClientMenu(
@@ -411,59 +420,6 @@ export function WorkspaceSidebar({
       x: event.clientX,
       y: event.clientY
     });
-  }
-
-  async function openGeneralFolder() {
-    setConversationMenu(null);
-    const result = await window.voucherAI.openPath(workspaceRoot);
-    if (!result.ok) {
-      window.alert(result.message || '打开文件夹失败。');
-    }
-  }
-
-  function renameConversation(conversation: GeneralConversation) {
-    setConversationMenu(null);
-    const nextTitle = window.prompt('重命名对话', conversation.title);
-    if (!nextTitle?.trim()) {
-      return;
-    }
-    renameGeneralConversation(conversation.id, nextTitle.trim());
-  }
-
-  async function saveConversation(conversation: GeneralConversation) {
-    setConversationMenu(null);
-    const result = await window.voucherAI.saveConversation({
-      rootPath: workspaceRoot,
-      title: conversation.title,
-      markdown: serializeConversation(conversation)
-    });
-    if (!result.ok) {
-      window.alert(result.message || '保存到工作空间失败。');
-      return;
-    }
-    if (result.path) {
-      await window.voucherAI.openPath(result.path);
-    }
-  }
-
-  async function shareConversation(conversation: GeneralConversation) {
-    setConversationMenu(null);
-    const text = `${conversation.title}\n${serializeConversation(conversation)}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      window.alert('已复制分享内容。');
-    } catch (error) {
-      window.alert(`分享失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  function removeConversation(conversation: GeneralConversation) {
-    setConversationMenu(null);
-    const confirmed = window.confirm(`删除「${conversation.title}」？此操作不会删除已导出的本地文件。`);
-    if (!confirmed) {
-      return;
-    }
-    deleteGeneralConversation(conversation.id);
   }
 
   return (
@@ -493,47 +449,6 @@ export function WorkspaceSidebar({
           新增客户
         </button>
       </div>
-
-      {generalOpen ? (
-        <nav className="conversation-list" aria-label="历史对话">
-          {visibleGeneralConversations.map((conversation) => (
-            <div
-              className={`conversation-item ${
-                !activeClientId && conversation.id === activeGeneralConversationId ? 'active' : ''
-              }`}
-              key={conversation.id}
-              title={conversation.title}
-              role="button"
-              tabIndex={0}
-              onClick={() => setActiveGeneralConversation(conversation.id)}
-              onContextMenu={(event) => openConversationMenu(conversation.id, event)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  setActiveGeneralConversation(conversation.id);
-                }
-              }}
-            >
-              <span className="conversation-copy">
-                <strong>{conversation.title}</strong>
-                <span>{formatRelativeSidebarTime(conversation.updatedAt)}</span>
-              </span>
-              <button
-                type="button"
-                className="conversation-more"
-                title="对话操作"
-                aria-label={`打开 ${conversation.title} 的操作菜单`}
-                onClick={(event) => openConversationMenu(conversation.id, event)}
-              >
-                <IconDots />
-              </button>
-            </div>
-          ))}
-          {!visibleGeneralConversations.length ? (
-            <div className="conversation-empty-state">暂无对话</div>
-          ) : null}
-        </nav>
-      ) : null}
 
       {isCreating ? (
         <form className="create-client-form" onSubmit={submitClient}>
@@ -688,35 +603,6 @@ export function WorkspaceSidebar({
         </div>
       ) : null}
 
-      {conversationMenu && menuConversation ? (
-        <div
-          className="task-context-menu"
-          style={{ left: conversationMenu.x, top: conversationMenu.y }}
-          onClick={(event) => event.stopPropagation()}
-        >
-          <button onClick={() => void openGeneralFolder()}>
-            <IconFolder />
-            <span>打开文件夹</span>
-          </button>
-          <button onClick={() => renameConversation(menuConversation)}>
-            <IconEdit />
-            <span>重命名</span>
-          </button>
-          <button onClick={() => void saveConversation(menuConversation)}>
-            <IconSave />
-            <span>保存到工作空间</span>
-          </button>
-          <button onClick={() => void shareConversation(menuConversation)}>
-            <IconShare />
-            <span>分享任务</span>
-          </button>
-          <button className="danger" onClick={() => removeConversation(menuConversation)}>
-            <IconTrash />
-            <span>删除任务</span>
-          </button>
-        </div>
-      ) : null}
-
       {contextMenu && menuClient ? (
         <div
           className="client-context-menu"
@@ -744,6 +630,20 @@ export function WorkspaceSidebar({
           }}>
             <IconSettings />
             <span>规则配置</span>
+          </button>
+          <button onClick={() => {
+            setContextMenu(null);
+            void exportThresholdTemplate();
+          }}>
+            <IconExport />
+            <span>导出阈值模板</span>
+          </button>
+          <button onClick={() => {
+            setContextMenu(null);
+            void importThresholdOverrides();
+          }}>
+            <IconImport />
+            <span>导入阈值覆盖</span>
           </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
@@ -856,73 +756,12 @@ export function WorkspaceSidebar({
   );
 }
 
-function formatSidebarTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours().toString().padStart(2, '0')}:${date
-    .getMinutes()
-    .toString()
-    .padStart(2, '0')}`;
-}
-
-function formatRelativeSidebarTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
-  }
-  const diffMs = Date.now() - date.getTime();
-  const minute = 60 * 1000;
-  const hour = 60 * minute;
-  const day = 24 * hour;
-  if (diffMs < minute) {
-    return '刚刚';
-  }
-  if (diffMs < hour) {
-    return `${Math.max(1, Math.floor(diffMs / minute))}分钟前`;
-  }
-  if (diffMs < day) {
-    return `${Math.max(1, Math.floor(diffMs / hour))}小时前`;
-  }
-  if (diffMs < 30 * day) {
-    return `${Math.max(1, Math.floor(diffMs / day))}天前`;
-  }
-  return formatSidebarTime(value);
-}
-
 function formatTaxpayerType(value: TaxpayerType) {
   return taxpayerTypes.find((item) => item.id === value)?.label ?? '一般纳税人';
 }
 
 function formatAccountingStandard(value: AccountingStandard) {
   return accountingStandards.find((item) => item.id === value)?.label ?? '企业会计准则';
-}
-
-function serializeConversation(conversation: GeneralConversation) {
-  const lines = [`# ${conversation.title}`, '', `导出时间：${new Date().toLocaleString()}`, ''];
-  for (const message of conversation.messages) {
-    lines.push(`## ${formatRoleLabel(message.role)}`, '');
-    lines.push(message.content.trim() || '(空消息)', '');
-    if (message.files?.length) {
-      lines.push('附件：');
-      for (const file of message.files) {
-        lines.push(`- ${file.name} (${file.path})`);
-      }
-      lines.push('');
-    }
-  }
-  return lines.join('\n');
-}
-
-function formatRoleLabel(role: string) {
-  if (role === 'assistant') {
-    return 'AI';
-  }
-  if (role === 'system') {
-    return '系统';
-  }
-  return '用户';
 }
 
 function MenuIcon({ children }: { children: ReactNode }) {
@@ -961,26 +800,6 @@ function IconEdit() {
   );
 }
 
-function IconSave() {
-  return (
-    <MenuIcon>
-      <path d="M5 4.5h11.2L19 7.3V19.5H5z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M8 4.5v5h7v-5M8 19.5v-6h8v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-    </MenuIcon>
-  );
-}
-
-function IconShare() {
-  return (
-    <MenuIcon>
-      <path d="M8.4 12.6l7.2-4.2M8.4 11.4l7.2 4.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="6.5" cy="12" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <circle cx="17.5" cy="7.4" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <circle cx="17.5" cy="16.6" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-    </MenuIcon>
-  );
-}
-
 function IconTrash() {
   return (
     <MenuIcon>
@@ -1015,6 +834,24 @@ function IconSettings() {
     <MenuIcon>
       <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
       <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconExport() {
+  return (
+    <MenuIcon>
+      <path d="M12 3v10M8 7l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconImport() {
+  return (
+    <MenuIcon>
+      <path d="M12 21V11M8 17l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </MenuIcon>
   );
 }

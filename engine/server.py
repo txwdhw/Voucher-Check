@@ -139,6 +139,10 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             result = _batch_status(params)
         elif method == "batch.list":
             result = _batch_list(params)
+        elif method == "template.export":
+            result = _template_export(params)
+        elif method == "template.import":
+            result = _template_import(params)
         elif method == "engine.cancel":
             result = {"ok": True}
         elif method == "engine.shutdown":
@@ -669,6 +673,53 @@ def run_demo_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         time.sleep(0.08)
 
     return build_demo_report(params)
+
+
+def _template_export(params: dict[str, Any]) -> dict[str, Any]:
+    """导出科目阈值 Excel 模板"""
+    from voucher_checker.anomaly_detection.account_threshold_io import export_account_threshold_template
+
+    industry = params.get("industry") or "manufacturing"
+    output_path = params.get("outputPath") or ""
+    if not output_path:
+        raise ValueError("缺少 outputPath 参数")
+
+    export_account_threshold_template(industry, output_path)
+    return {"ok": True, "path": output_path}
+
+
+def _template_import(params: dict[str, Any]) -> dict[str, Any]:
+    """导入科目阈值覆盖 Excel"""
+    from datetime import datetime, timezone
+    from voucher_checker.anomaly_detection.account_threshold_io import import_account_threshold_overrides
+    from voucher_checker.anomaly_detection.account_classification import clear_client_overrides_cache
+
+    file_path = params.get("filePath") or ""
+    industry = params.get("industry") or "manufacturing"
+    output_path = params.get("outputPath") or ""
+    if not file_path:
+        raise ValueError("缺少 filePath 参数")
+    if not output_path:
+        raise ValueError("缺少 outputPath 参数")
+
+    result = import_account_threshold_overrides(file_path, industry, output_path)
+
+    # 清除缓存，确保下次检查使用新覆盖
+    clear_client_overrides_cache(output_path)
+
+    # 写入导入时间戳
+    if result.get("ok"):
+        try:
+            import json
+            with open(output_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            data["imported_at"] = datetime.now(timezone.utc).isoformat()
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    return result
 
 
 def serve(readline: Callable[[], str] = sys.stdin.readline) -> None:

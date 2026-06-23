@@ -15,8 +15,6 @@ import type {
   RunCheckParams,
   SaveArtifactParams,
   SaveArtifactResult,
-  SaveConversationParams,
-  SaveConversationResult,
   WorkspaceFolder
 } from '../src/types/api.js';
 
@@ -52,8 +50,11 @@ const voucherAI = {
   saveArtifact(params: SaveArtifactParams): Promise<SaveArtifactResult> {
     return ipcRenderer.invoke('files:save-artifact', params);
   },
-  saveConversation(params: SaveConversationParams): Promise<SaveConversationResult> {
-    return ipcRenderer.invoke('files:save-conversation', params);
+  exportThresholdTemplate(params: { industry: string; clientName: string }): Promise<{ ok: boolean; path?: string; message?: string }> {
+    return ipcRenderer.invoke('files:export-threshold-template', params);
+  },
+  importThresholdOverrides(params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }> {
+    return ipcRenderer.invoke('files:import-threshold-overrides', params);
   },
   // ===== 引擎 =====
   runCheck(params: RunCheckParams): Promise<CheckReport> {

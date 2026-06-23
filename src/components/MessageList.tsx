@@ -25,8 +25,13 @@ export function MessageList() {
         </article>
       ) : null}
 
-      {messages.map((message) => (
-        <article className={`message ${message.role}`} key={message.id}>
+      {messages.map((message, index) => {
+        const isLastAssistant = index === messages.length - 1 && message.role === 'assistant' && message.content;
+        return (
+        <article
+          className={`message ${message.role}${isRunning && isLastAssistant ? ' streaming' : ''}`}
+          key={message.id}
+        >
           <div className="message-role">{formatRole(message.role)}</div>
           <div className="message-body">
             <MessageContent role={message.role} content={message.content} />
@@ -50,7 +55,8 @@ export function MessageList() {
             ) : null}
           </div>
         </article>
-      ))}
+        );
+      })}
 
       {showTyping ? (
         <article className="message assistant typing-message">
