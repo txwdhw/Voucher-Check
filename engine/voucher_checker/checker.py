@@ -277,6 +277,66 @@ def save_data_snapshot(
             "summary": (line.summary or "").strip()[:200],
         })
 
+    # ── 预计算关键财务指标（供 LLM 直接查询，无需遍历明细）──
+    summary: dict[str, Any] = {
+        "balance_sheet": {},
+        "key_accounts": [],
+        "top_debit_accounts": [],
+        "top_credit_accounts": [],
+    }
+
+    if balance_accounts:
+        # 按编码第1位分类汇总
+        total_assets = 0.0
+        total_liabilities = 0.0
+        total_equity = 0.0
+        account_list: list[dict[str, Any]] = []
+
+        for acc in balance_accounts:
+            code = (acc.account_code or "").strip()
+            name = (acc.account_name or "").strip()
+            if not code or len(code) < 1:
+                continue
+            prefix = code[0]
+            ending_debit = acc.ending_debit or 0
+            ending_credit = acc.ending_credit or 0
+
+            if prefix == "1":
+                total_assets += ending_debit - ending_credit
+            elif prefix == "2":
+                total_liabilities += ending_credit - ending_debit
+            elif prefix == "4":
+                total_equity += ending_credit - ending_debit
+
+            # 构建科目摘要（仅1级科目）
+            if len(code) == 4:
+                net = ending_debit - ending_credit if prefix == "1" else ending_credit - ending_debit
+                account_list.append({
+                    "code": code,
+                    "name": name,
+                    "ending_debit": ending_debit,
+                    "ending_credit": ending_credit,
+                    "net_balance": round(net, 2),
+                })
+
+        summary["balance_sheet"] = {
+            "assets_total": round(total_assets, 2),
+            "liabilities_total": round(total_liabilities, 2),
+            "equity_total": round(total_equity, 2),
+            "is_balanced": abs(total_assets - (total_liabilities + total_equity)) < 0.01,
+            "difference": round(total_assets - (total_liabilities + total_equity), 2),
+        }
+
+        # 前10大科目（按净值绝对值）
+        sorted_accounts = sorted(account_list, key=lambda a: abs(a["net_balance"]), reverse=True)
+        summary["key_accounts"] = sorted_accounts[:20]
+
+        # 借方/贷方Top10
+        summary["top_debit_accounts"] = sorted(account_list, key=lambda a: a["ending_debit"], reverse=True)[:10]
+        summary["top_credit_accounts"] = sorted(account_list, key=lambda a: a["ending_credit"], reverse=True)[:10]
+
+    snapshot["_summary"] = summary
+
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(snapshot, f, ensure_ascii=False, indent=2)
@@ -333,7 +393,11 @@ def query_data_snapshot(
     data = _snapshot_cache[snapshot_path]["data"]
 
     # 选择数据源
-    if source == "balance":
+    if source == "summary":
+        # 预计算汇总——直接返回，无需遍历
+        summary = data.get("_summary", {})
+        return summary if summary else {"error": "快照中无预计算汇总数据"}
+    elif source == "balance":
         rows: list[dict[str, Any]] = data.get("balance_accounts", [])
     elif source == "voucher":
         rows = data.get("voucher_lines", [])

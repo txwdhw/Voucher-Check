@@ -839,8 +839,8 @@ export const TAX_TOOL_DEFINITIONS = [
         properties: {
           source: {
             type: 'string',
-            enum: ['balance', 'voucher', 'files'],
-            description: '数据源：balance=科目余额表, voucher=凭证行, files=上传文件清单'
+            enum: ['summary', 'balance', 'voucher', 'files'],
+            description: '数据源：summary=预计算汇总(资产/负债/权益总计+Top20科目,最快), balance=科目余额表, voucher=凭证行, files=上传文件清单'
           },
           search: {
             type: 'string',
