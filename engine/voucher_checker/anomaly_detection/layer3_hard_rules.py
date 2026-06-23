@@ -98,53 +98,76 @@ def run_hard_rules(
 def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
     """校验 资产 = 负债 + 所有者权益
 
-    按科目类别使用方向感知的净值计算：
-    - 资产类：借方余额为正（ending_debit - ending_credit），备抵科目贷方余额自动为负
-    - 负债类：贷方余额为正（ending_credit - ending_debit）
-    - 权益类：贷方余额为正（ending_credit - ending_debit）
+    基于财会[2019]6号附件2最新资产负债表格式，按科目编码第1位强制分类：
+    - 1xxx = 资产（含备抵科目，ending_debit - ending_credit 自动得负值扣减）
+    - 2xxx = 负债
+    - 3xxx = 共同类（按余额方向：借→资产，贷→负债）
+    - 4xxx = 所有者权益
+    - 5xxx = 成本类（月末可能有在产品余额，归入存货）
+    - 6xxx = 损益类（不计入恒等式）
+
+    仅取4位1级科目，6位2级科目和更长明细科目已汇总到1级，跳过避免重复计算。
+    资产必须精确等于负债+所有者权益，一分钱差异都不能有（容差=0）。
+
+    新准则科目（CAS22/CAS14/CAS21）均已纳入编码分类体系。
     """
     if not balance_accounts:
         return []
 
-    assets, liabilities, equity = 0.0, 0.0, 0.0
-    skipped_revenue = 0
-    skipped_cost = 0
-    skipped_expense = 0
-    skipped_other = 0
+    assets = 0.0
+    liabilities = 0.0
+    equity = 0.0
+    skipped_2nd_level = 0  # 6位2级科目
+    skipped_detail = 0     # 长编码明细科目
+    skipped_pl = 0         # 损益类(6xxx)
+    skipped_unknown = 0    # 无法识别的编码
+
     for acc in balance_accounts:
-        name = acc.account_name.strip() if acc.account_name else ""
-        profile = find_account_profile(name, industry)
-        cat = profile.category
-        if cat == "asset":
-            # 借方为正，贷方为负 → 备抵科目（坏账准备/累计折旧等）自动扣减
-            assets += acc.ending_debit - acc.ending_credit
-        elif cat == "liability":
-            # 贷方为正
-            liabilities += acc.ending_credit - acc.ending_debit
-        elif cat == "equity":
-            # 贷方为正
-            equity += acc.ending_credit - acc.ending_debit
-        elif cat == "revenue":
-            # 损益表科目（收入类），不计入资产负债表等式
-            skipped_revenue += 1
-        elif cat == "cost":
-            # 损益表科目（成本类），不计入资产负债表等式
-            skipped_cost += 1
-        elif cat == "expense":
-            # 损益表科目（费用类），不计入资产负债表等式
-            skipped_expense += 1
+        code = (acc.account_code or "").strip()
+        if not code:
+            skipped_unknown += 1
+            continue
+
+        # 只取4位1级科目，跳过2级/明细级（避免同一金额重复计算）
+        if len(code) != 4:
+            if 4 < len(code) <= 6:
+                skipped_2nd_level += 1
+            else:
+                skipped_detail += 1
+            continue
+
+        prefix = code[0]
+        debit = acc.ending_debit
+        credit = acc.ending_credit
+
+        if prefix == "1":
+            # 资产类：借方为正，贷方为负（备抵科目如1231坏账准备/1602累计折旧自动扣减）
+            assets += debit - credit
+        elif prefix == "2":
+            # 负债类：贷方为正
+            liabilities += credit - debit
+        elif prefix == "3":
+            # 共同类：按余额方向分摊
+            net = debit - credit
+            if net > 0:
+                assets += net
+            else:
+                liabilities += abs(net)
+        elif prefix == "4":
+            # 所有者权益类：贷方为正（4201库存股为借方余额→自动为负/扣减）
+            equity += credit - debit
+        elif prefix == "5":
+            # 成本类：月末可能有余额，归入存货（资产）
+            assets += debit - credit
+        elif prefix == "6":
+            # 损益类：不计入资产负债表等式
+            skipped_pl += 1
         else:
-            # 真正未匹配的科目
-            skipped_other += 1
+            skipped_unknown += 1
 
-    if assets == 0 and liabilities == 0 and equity == 0:
-        return []
-
-    diff = abs(assets - (liabilities + equity))
-    total = max(assets, liabilities + equity, 1)
-    pct = diff / total * 100
-
-    if diff < 10000 and pct < 0.5:
+    # 容差=0，必须精确相等
+    diff = assets - (liabilities + equity)
+    if abs(diff) < 0.005:  # 浮点精度，0.005元以下视为0
         return []
 
     findings: list[Finding] = []
@@ -158,14 +181,15 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
             severity="HIGH",
             status="review_required",
             evidence=[
-                f"资产总计：{assets:,.2f}",
+                f"资产总计：{assets:,.2f} （含成本类科目月末在产品余额）",
                 f"负债合计：{liabilities:,.2f}",
                 f"所有者权益合计：{equity:,.2f}",
-                f"差额：{diff:,.2f}（{pct:.2f}%）",
-                f"（已自动跳过损益类科目：收入{skipped_revenue}个、成本{skipped_cost}个、费用{skipped_expense}个、未分类{skipped_other}个）",
+                f"差额：{diff:,.2f}",
+                f"（仅统计4位1级科目：跳过2级{skipped_2nd_level}个、明细{skipped_detail}个、损益类{skipped_pl}个、未识别{skipped_unknown}个）",
+                f"分类依据：科目编码第1位（1=资产 2=负债 3=共同 4=权益 5=成本→资产 6=损益排除）",
             ],
             calculation=f"资产 ({assets:,.2f}) - (负债 ({liabilities:,.2f}) + 权益 ({equity:,.2f})) = {diff:,.2f}",
-            recommendation="逐科目核查资产负债表各项目余额，重点检查：1) 是否遗漏科目 2) 方向是否录入错误 3) 期初余额是否结转正确。",
+            recommendation="导出恒等式明细Excel，逐科目核查：1) 是否有科目编码首位分类错误 2) 是否有科目余额方向异常 3) 备抵科目是否已在贷方正确扣减。",
             requires_human_review=True,
         )
     )
