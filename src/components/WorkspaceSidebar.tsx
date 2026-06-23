@@ -373,6 +373,27 @@ export function WorkspaceSidebar({
     deleteClient(client.id);
   }
 
+  async function exportBalanceDetail() {
+    if (!menuClient) return;
+    const wd = workspaceData[menuClient.id];
+    const balanceFile = wd?.files?.find((f) => f.type === 'balance');
+    if (!balanceFile) {
+      alert('未找到科目余额表文件。请先选择月份并上传余额表。');
+      return;
+    }
+    try {
+      const result = await window.voucherAI.exportBalanceBreakdown({
+        balanceFilePath: balanceFile.path,
+        industry: menuClient.industry
+      });
+      if (!result.ok) {
+        alert(result.message ?? '导出失败');
+      }
+    } catch (err) {
+      alert(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   function openClientMenu(
     clientId: string,
     event: MouseEvent<HTMLButtonElement | HTMLElement>
@@ -603,6 +624,13 @@ export function WorkspaceSidebar({
             <IconSliders />
             <span>科目阈值</span>
           </button>
+          <button onClick={() => {
+            setContextMenu(null);
+            void exportBalanceDetail();
+          }}>
+            <IconExport />
+            <span>导出恒等式明细</span>
+          </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
             <span>移除卡片</span>
@@ -796,6 +824,15 @@ function IconSettings() {
     <MenuIcon>
       <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
       <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconExport() {
+  return (
+    <MenuIcon>
+      <path d="M12 3v10M8 7l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </MenuIcon>
   );
 }

@@ -62,6 +62,9 @@ const voucherAI = {
   saveThresholdOverrides(params: { overrides: Record<string, unknown>; outputPath: string; industry: string }): Promise<{ ok: boolean; count: number; path: string }> {
     return ipcRenderer.invoke('threshold:save', params);
   },
+  exportBalanceBreakdown(params: { balanceFilePath: string; industry: string }): Promise<{ ok: boolean; path?: string; message?: string }> {
+    return ipcRenderer.invoke('threshold:balance-breakdown', params);
+  },
   // ===== 引擎 =====
   runCheck(params: RunCheckParams): Promise<CheckReport> {
     return ipcRenderer.invoke('engine:run-check', params);

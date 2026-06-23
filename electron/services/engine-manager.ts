@@ -207,6 +207,14 @@ export class EngineManager {
     return client.request('threshold.save', params);
   }
 
+  async exportBalanceBreakdown(params: { balanceFilePath: string; industry: string; outputPath: string }): Promise<{
+    ok: boolean;
+    path: string;
+  }> {
+    const client = await this.ensureClient();
+    return client.request('threshold.balance-breakdown', params);
+  }
+
   async cancelCurrentTask() {
     if (this.client) {
       await this.client.request('engine.cancel', {});

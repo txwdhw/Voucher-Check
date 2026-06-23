@@ -222,6 +222,22 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
     return engineManager.saveThresholdOverrides(params);
   });
 
+  ipcMain.handle('threshold:balance-breakdown', async (_event, params: { balanceFilePath: string; industry: string }) => {
+    const result = await dialog.showSaveDialog({
+      title: '导出恒等式科目明细',
+      defaultPath: path.join(app.getPath('documents'), '恒等式科目明细.xlsx'),
+      filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, message: '已取消导出。' };
+    }
+    return engineManager.exportBalanceBreakdown({
+      balanceFilePath: params.balanceFilePath,
+      industry: params.industry,
+      outputPath: result.filePath
+    });
+  });
+
 }
 
 async function readFileInfos(filePaths: string[]): Promise<FileInfo[]> {

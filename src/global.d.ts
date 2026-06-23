@@ -41,6 +41,7 @@ interface VoucherAIContext {
   importThresholdOverrides(params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }>;
   listThresholds(params: { industry: string; clientOverridesPath?: string }): Promise<{ accounts: Array<Record<string, unknown>>; account_count: number; client_overrides_count: number }>;
   saveThresholdOverrides(params: { overrides: Record<string, unknown>; outputPath: string; industry: string }): Promise<{ ok: boolean; count: number; path: string }>;
+  exportBalanceBreakdown(params: { balanceFilePath: string; industry: string }): Promise<{ ok: boolean; path?: string; message?: string }>;
   runCheck(params: RunCheckParams): Promise<CheckReport>;
   previewImport(params: { files: FileInfo[] }): Promise<ImportPreviewResult>;
   cancelCheck(taskId: string): Promise<{ ok: true }>;

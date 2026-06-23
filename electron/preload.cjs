@@ -40,6 +40,9 @@ const voucherAI = {
   saveThresholdOverrides(params) {
     return ipcRenderer.invoke('threshold:save', params);
   },
+  exportBalanceBreakdown(params) {
+    return ipcRenderer.invoke('threshold:balance-breakdown', params);
+  },
   runCheck(params) {
     return ipcRenderer.invoke('engine:run-check', params);
   },

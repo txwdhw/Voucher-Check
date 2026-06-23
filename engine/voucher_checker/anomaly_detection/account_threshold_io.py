@@ -455,3 +455,218 @@ def load_client_overrides(json_path: str) -> dict[str, dict[str, Any]]:
         return data.get("overrides", {})
     except Exception:
         return {}
+
+
+def export_balance_breakdown(balance_file_path: str, industry: str, output_path: str) -> str:
+    """导出会计恒等式科目明细 Excel。
+
+    读取科目余额表，按 account_thresholds.yaml 分类每个科目，
+    展示期末借方/贷方余额、方向感知净值、对恒等式的贡献，
+    并按类别汇总到资产=负债+权益校验行。
+
+    Args:
+        balance_file_path: 科目余额表文件路径 (.xlsx/.xls/.csv)
+        industry: 行业（用于科目分类匹配）
+        output_path: 输出 Excel 路径
+
+    Returns:
+        输出文件路径
+    """
+    from pathlib import Path
+
+    # 动态导入以避免循环依赖
+    from ..importer import import_balance_file
+
+    import_result = import_balance_file(balance_file_path)
+    accounts = import_result.accounts
+    from .account_classification import find_account_profile
+
+    # 分类汇总
+    rows: list[dict[str, Any]] = []
+    totals: dict[str, dict[str, float]] = {
+        "asset": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "liability": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "equity": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "revenue": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "cost": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "expense": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+        "other": {"借方": 0.0, "贷方": 0.0, "净值": 0.0},
+    }
+    cat_labels = {
+        "asset": "资产", "liability": "负债", "equity": "权益",
+        "revenue": "收入(损益)", "cost": "成本(损益)", "expense": "费用(损益)", "other": "未分类",
+    }
+
+    for acc in accounts:
+        name = acc.account_name.strip() if acc.account_name else ""
+        profile = find_account_profile(name, industry)
+        cat = profile.category if profile.category else "other"
+        ending_debit = acc.ending_debit
+        ending_credit = acc.ending_credit
+
+        # 方向感知净值（与 check_accounting_equation 一致）
+        if cat == "asset":
+            net = ending_debit - ending_credit
+        elif cat in ("liability", "equity"):
+            net = ending_credit - ending_debit
+        else:
+            net = 0.0  # 损益类不计入
+
+        rows.append({
+            "code": acc.account_code,
+            "name": name,
+            "category": cat,
+            "category_label": cat_labels.get(cat, cat),
+            "ending_debit": ending_debit,
+            "ending_credit": ending_credit,
+            "net": net,
+            "participates": cat in ("asset", "liability", "equity"),
+        })
+        totals[cat]["借方"] += ending_debit
+        totals[cat]["贷方"] += ending_credit
+        totals[cat]["净值"] += net
+
+    # 写入 Excel
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "恒等式明细"
+
+    # 样式
+    hdr_fill = PatternFill("solid", fgColor="2F5496")
+    hdr_font = Font(name="微软雅黑", size=10, bold=True, color="FFFFFF")
+    asset_fill = PatternFill("solid", fgColor="E2EFDA")
+    liab_fill = PatternFill("solid", fgColor="FCE4D6")
+    equity_fill = PatternFill("solid", fgColor="D6E4F0")
+    skip_fill = PatternFill("solid", fgColor="F2F2F2")
+    sum_fill = PatternFill("solid", fgColor="FFF2CC")
+    eq_fill = PatternFill("solid", fgColor="C6EFCE")
+    thin_border = Border(
+        left=Side(style="thin"), right=Side(style="thin"),
+        top=Side(style="thin"), bottom=Side(style="thin"),
+    )
+    cat_fills = {
+        "asset": asset_fill, "liability": liab_fill, "equity": equity_fill,
+        "revenue": skip_fill, "cost": skip_fill, "expense": skip_fill, "other": skip_fill,
+    }
+
+    # 表头
+    headers = ["科目编码", "科目名称", "类别", "期末借方余额", "期末贷方余额", "净值(=参与恒等式的值)", "是否参与恒等式"]
+    for c, h in enumerate(headers):
+        cell = ws.cell(row=1, column=c + 1, value=h)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = thin_border
+
+    ws.row_dimensions[1].height = 30
+
+    # 数据行，按类别排序
+    cat_order = ["asset", "liability", "equity", "revenue", "cost", "expense", "other"]
+    sorted_rows = sorted(rows, key=lambda r: (cat_order.index(r["category"]) if r["category"] in cat_order else 99, r["code"]))
+
+    row_idx = 2
+    prev_cat = None
+    for r in sorted_rows:
+        cat = r["category"]
+        fill = cat_fills.get(cat, skip_fill)
+        participates = "是" if r["participates"] else "否（损益类/未分类，不计入）"
+
+        vals = [r["code"], r["name"], r["category_label"], r["ending_debit"], r["ending_credit"], r["net"], participates]
+        for c, v in enumerate(vals):
+            cell = ws.cell(row=row_idx, column=c + 1, value=v)
+            cell.fill = fill
+            cell.border = thin_border
+            cell.font = Font(name="微软雅黑", size=10)
+            if c >= 3:
+                cell.alignment = Alignment(horizontal="right")
+                cell.number_format = '#,##0.00'
+        row_idx += 1
+        prev_cat = cat
+
+    # 空行
+    row_idx += 1
+
+    # 分类汇总
+    ws.cell(row=row_idx, column=1, value="分类汇总").font = Font(name="微软雅黑", size=11, bold=True)
+    row_idx += 1
+    sum_headers = ["类别", "", "科目数", "期末借方合计", "期末贷方合计", "净值合计", "参与恒等式"]
+    for c, h in enumerate(sum_headers):
+        cell = ws.cell(row=row_idx, column=c + 1, value=h)
+        cell.fill = sum_fill
+        cell.font = Font(name="微软雅黑", size=10, bold=True)
+        cell.border = thin_border
+    row_idx += 1
+
+    asset_net = liability_net = equity_net = 0.0
+    for cat_key in cat_order:
+        t = totals[cat_key]
+        count = sum(1 for r in rows if r["category"] == cat_key)
+        fill = cat_fills.get(cat_key, skip_fill)
+        participates_label = "是" if cat_key in ("asset", "liability", "equity") else "否"
+
+        vals = [cat_labels[cat_key], "", count, t["借方"], t["贷方"], t["净值"], participates_label]
+        for c, v in enumerate(vals):
+            cell = ws.cell(row=row_idx, column=c + 1, value=v)
+            cell.fill = fill
+            cell.font = Font(name="微软雅黑", size=10)
+            cell.border = thin_border
+            if c >= 3:
+                cell.alignment = Alignment(horizontal="right")
+                cell.number_format = '#,##0.00'
+        row_idx += 1
+
+        if cat_key == "asset":
+            asset_net = t["净值"]
+        elif cat_key == "liability":
+            liability_net = t["净值"]
+        elif cat_key == "equity":
+            equity_net = t["净值"]
+
+    # 恒等式校验行
+    row_idx += 1
+    ws.cell(row=row_idx, column=1, value="恒等式校验").font = Font(name="微软雅黑", size=11, bold=True)
+    row_idx += 1
+
+    # 资产 = 负债 + 权益
+    diff = asset_net - (liability_net + equity_net)
+    eq_headers = ["项目", "", "", "金额", "", "", "公式"]
+    for c, h in enumerate(eq_headers):
+        cell = ws.cell(row=row_idx, column=c + 1, value=h)
+        cell.fill = eq_fill
+        cell.font = Font(name="微软雅黑", size=10, bold=True)
+        cell.border = thin_border
+    row_idx += 1
+
+    eq_rows = [
+        ("资产总计", asset_net, "A = SUM(资产类净值)"),
+        ("负债合计", liability_net, "L = SUM(负债类净值)"),
+        ("所有者权益合计", equity_net, "E = SUM(权益类净值)"),
+        ("负债+权益", liability_net + equity_net, "L + E"),
+        ("差额", diff, "A - (L + E)"),
+        ("是否平衡", "平衡 ✓" if abs(diff) < 0.01 else f"不平衡 ✗ (差额 {diff:,.2f})", ""),
+    ]
+    for label, amount, formula in eq_rows:
+        for c, v in enumerate([label, "", "", amount, "", "", formula]):
+            cell = ws.cell(row=row_idx, column=c + 1, value=v)
+            cell.fill = eq_fill if "平衡" in str(v) else (PatternFill("solid", fgColor="FFC7CE") if "不平衡" in str(v) else eq_fill)
+            cell.font = Font(name="微软雅黑", size=10, bold=("总计" in str(label) or "差额" in str(label) or "平衡" in str(label)))
+            cell.border = thin_border
+            if c == 3:
+                cell.alignment = Alignment(horizontal="right")
+                cell.number_format = '#,##0.00'
+        row_idx += 1
+
+    # 列宽
+    widths = [12, 22, 14, 16, 16, 22, 28]
+    for i, w in enumerate(widths):
+        ws.column_dimensions[get_column_letter(i + 1)].width = w
+
+    ws.freeze_panes = "A2"
+
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    wb.save(output_path)
+    return output_path

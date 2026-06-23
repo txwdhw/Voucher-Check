@@ -147,6 +147,8 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             result = _threshold_list(params)
         elif method == "threshold.save":
             result = _threshold_save(params)
+        elif method == "threshold.balance-breakdown":
+            result = _threshold_balance_breakdown(params)
         elif method == "engine.cancel":
             result = {"ok": True}
         elif method == "engine.shutdown":
@@ -787,6 +789,22 @@ def _threshold_save(params: dict[str, Any]) -> dict[str, Any]:
     clear_client_overrides_cache(output_path)
 
     return {"ok": True, "count": len(overrides), "path": output_path}
+
+
+def _threshold_balance_breakdown(params: dict[str, Any]) -> dict[str, Any]:
+    """导出会计恒等式科目明细 Excel"""
+    from voucher_checker.anomaly_detection.account_threshold_io import export_balance_breakdown
+
+    balance_file_path = params.get("balanceFilePath") or ""
+    industry = params.get("industry") or "制造业"
+    output_path = params.get("outputPath") or ""
+    if not balance_file_path:
+        raise ValueError("缺少 balanceFilePath 参数")
+    if not output_path:
+        raise ValueError("缺少 outputPath 参数")
+
+    export_balance_breakdown(balance_file_path, industry, output_path)
+    return {"ok": True, "path": output_path}
 
 
 def serve(readline: Callable[[], str] = sys.stdin.readline) -> None:
