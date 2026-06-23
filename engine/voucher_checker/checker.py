@@ -283,6 +283,10 @@ def save_data_snapshot(
     return output_path
 
 
+# 数据快照内存缓存（避免每次查询都从磁盘加载）
+_snapshot_cache: dict[str, dict[str, Any]] = {}
+
+
 def query_data_snapshot(
     snapshot_path: str,
     source: str = "balance",
@@ -294,14 +298,39 @@ def query_data_snapshot(
     order_by: str = "",
     order_dir: str = "desc",
 ) -> dict[str, Any]:
-    """通用数据查询——LLM 自行组合参数查询已保存的数据快照。"""
+    """通用数据查询——LLM 自行组合参数查询已保存的数据快照。
+
+    快照数据缓存在内存中，首次加载后后续查询毫秒级响应。
+    """
     import json
 
-    try:
-        with open(snapshot_path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        return {"error": f"数据快照不存在或无法读取：{snapshot_path}"}
+    # 内存缓存（避免每次查询都从磁盘读大文件）
+    if snapshot_path not in _snapshot_cache:
+        try:
+            import os
+            mtime = os.path.getmtime(snapshot_path)
+            with open(snapshot_path, "r", encoding="utf-8") as f:
+                _snapshot_cache[snapshot_path] = {
+                    "data": json.load(f),
+                    "mtime": mtime,
+                }
+        except Exception:
+            return {"error": f"数据快照不存在或无法读取：{snapshot_path}"}
+    else:
+        # 检查文件是否更新
+        try:
+            import os
+            mtime = os.path.getmtime(snapshot_path)
+            if mtime != _snapshot_cache[snapshot_path]["mtime"]:
+                with open(snapshot_path, "r", encoding="utf-8") as f:
+                    _snapshot_cache[snapshot_path] = {
+                        "data": json.load(f),
+                        "mtime": mtime,
+                    }
+        except Exception:
+            pass  # 文件被删则继续用缓存
+
+    data = _snapshot_cache[snapshot_path]["data"]
 
     # 选择数据源
     if source == "balance":
