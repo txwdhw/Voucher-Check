@@ -217,8 +217,13 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
         if not name:
             continue
 
+        # 仅检查4位1级科目，跳过明细科目（明细科目是1级科目的辅助核算拆分，余额已汇总到1级）
+        # 如"1122001 应收账款-天慕然公司"的6位编码应跳过，只检查"1122 应收账款"
+        if len(code) != 4:
+            continue
+
         # 按科目编码第1位判定类别
-        prefix = code[0] if code else ""
+        prefix = code[0]
         expected_dir: str | None = None
         cat_label: str = "其他"
         if prefix == "1":
@@ -246,10 +251,18 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
         if actual_dir != expected_dir:
             dir_label = {"debit": "借方", "credit": "贷方"}
 
-            # 从凭证行中找出涉及该科目的凭证号
+            # 从凭证行中找出涉及该科目异常方向的凭证号
+            # 1级科目名称可能与凭证行名称一致（如"应收账款"），也可能凭证行用简称
             related_vouchers: set[str] = set()
             for line in lines:
-                if line.account_name.strip() == name and (
+                line_name = line.account_name.strip()
+                # 精确匹配 或 1级科目名包含在凭证行中 或 凭证行名包含1级科目名
+                name_match = (
+                    line_name == name or
+                    name in line_name or
+                    line_name in name
+                )
+                if name_match and (
                     (actual_dir == "credit" and line.credit_amount > 0) or
                     (actual_dir == "debit" and line.debit_amount > 0)
                 ):
