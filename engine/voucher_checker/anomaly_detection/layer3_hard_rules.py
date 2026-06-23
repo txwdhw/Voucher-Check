@@ -107,7 +107,10 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
         return []
 
     assets, liabilities, equity = 0.0, 0.0, 0.0
-    unmatched_count = 0
+    skipped_revenue = 0
+    skipped_cost = 0
+    skipped_expense = 0
+    skipped_other = 0
     for acc in balance_accounts:
         name = acc.account_name.strip() if acc.account_name else ""
         profile = find_account_profile(name, industry)
@@ -121,14 +124,18 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
         elif cat == "equity":
             # 贷方为正
             equity += acc.ending_credit - acc.ending_debit
+        elif cat == "revenue":
+            # 损益表科目（收入类），不计入资产负债表等式
+            skipped_revenue += 1
+        elif cat == "cost":
+            # 损益表科目（成本类），不计入资产负债表等式
+            skipped_cost += 1
+        elif cat == "expense":
+            # 损益表科目（费用类），不计入资产负债表等式
+            skipped_expense += 1
         else:
-            # 未匹配科目：按余额绝对值分摊到资产（保守处理，避免遗漏）
-            unmatched_count += 1
-            net = acc.ending_debit - acc.ending_credit
-            if net > 0:
-                assets += net
-            else:
-                liabilities += abs(net)
+            # 真正未匹配的科目
+            skipped_other += 1
 
     if assets == 0 and liabilities == 0 and equity == 0:
         return []
@@ -155,7 +162,7 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
                 f"负债合计：{liabilities:,.2f}",
                 f"所有者权益合计：{equity:,.2f}",
                 f"差额：{diff:,.2f}（{pct:.2f}%）",
-                f"（备抵科目贷方余额已自动扣减资产{'' if unmatched_count == 0 else f'，{unmatched_count}个科目未匹配分类已按方向分摊'}）",
+                f"（已自动跳过损益类科目：收入{skipped_revenue}个、成本{skipped_cost}个、费用{skipped_expense}个、未分类{skipped_other}个）",
             ],
             calculation=f"资产 ({assets:,.2f}) - (负债 ({liabilities:,.2f}) + 权益 ({equity:,.2f})) = {diff:,.2f}",
             recommendation="逐科目核查资产负债表各项目余额，重点检查：1) 是否遗漏科目 2) 方向是否录入错误 3) 期初余额是否结转正确。",
