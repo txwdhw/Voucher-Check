@@ -22,16 +22,6 @@ from .account_classification import find_account_profile, get_accounts_by_catego
 
 _CONFIG_DIR = Path(__file__).parent.parent / "config" / "anomaly_detection"
 
-# 科目方向映射
-_DIRECTION_MAP = {
-    "asset": "debit",
-    "liability": "credit",
-    "equity": "credit",
-    "revenue": "credit",
-    "cost": "debit",
-    "expense": "debit",
-}
-
 
 def run_hard_rules(
     lines: list[VoucherLine],
@@ -48,9 +38,9 @@ def run_hard_rules(
     if balance_accounts:
         findings.extend(check_accounting_equation(balance_accounts, industry))
 
-    # R002: 余额方向异常（需余额表）
+    # R002: 余额方向异常（需余额表 + 凭证行用于追踪凭证号）
     if balance_accounts:
-        findings.extend(check_balance_direction(balance_accounts, industry))
+        findings.extend(check_balance_direction(lines, balance_accounts, industry))
 
     # R003: 大额红字冲销（仅需凭证）
     findings.extend(check_large_red_ink(lines))
@@ -210,17 +200,37 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
 # R002: 科目余额方向异常
 # ============================================================
 
-def check_balance_direction(balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
-    """检查各科目期末余额方向是否符合会计原理"""
+def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
+    """检查各科目期末余额方向是否符合会计原理
+
+    按科目编码第1位判定: 1xxx=资产(借方)/2xxx=负债(贷方)/4xxx=权益(贷方)
+    同时从凭证行中提取涉及该科目异常余额方向的凭证号。
+    """
     findings: list[Finding] = []
+
+    # 类别中文标签映射
+    CAT_CN = {"asset": "资产类", "liability": "负债类", "equity": "所有者权益类", "cost": "成本类"}
 
     for acc in balance_accounts:
         name = acc.account_name.strip() if acc.account_name else ""
+        code = (acc.account_code or "").strip()
         if not name:
             continue
 
-        profile = find_account_profile(name, industry)
-        expected_dir = _DIRECTION_MAP.get(profile.category)
+        # 按科目编码第1位判定类别
+        prefix = code[0] if code else ""
+        expected_dir: str | None = None
+        cat_label: str = "其他"
+        if prefix == "1":
+            expected_dir = "debit"
+            cat_label = "资产类"
+        elif prefix == "2":
+            expected_dir = "credit"
+            cat_label = "负债类"
+        elif prefix == "4":
+            expected_dir = "credit"
+            cat_label = "所有者权益类"
+
         if not expected_dir:
             continue
 
@@ -235,23 +245,41 @@ def check_balance_direction(balance_accounts: list[BalanceAccount], industry: st
 
         if actual_dir != expected_dir:
             dir_label = {"debit": "借方", "credit": "贷方"}
+
+            # 从凭证行中找出涉及该科目的凭证号
+            related_vouchers: set[str] = set()
+            for line in lines:
+                if line.account_name.strip() == name and (
+                    (actual_dir == "credit" and line.credit_amount > 0) or
+                    (actual_dir == "debit" and line.debit_amount > 0)
+                ):
+                    related_vouchers.add(line.voucher_no)
+
+            voucher_list = sorted(related_vouchers)[:10]  # 最多10个
+            voucher_str = "、".join(voucher_list) if voucher_list else "（凭证行中未找到匹配分录）"
+            voucher_evidence = (
+                f"涉及凭证（{len(voucher_list)}张）：{voucher_str}"
+                if voucher_list else voucher_str
+            )
+
             findings.append(
                 Finding(
                     finding_id=f"F-L3-ANOM-R002-{name[:8]}",
                     rule_id="L3-ANOM-R002",
                     rule_name="科目余额方向异常",
-                    title=f"{name} 为{profile.category}类科目，正常余额应在{dir_label[expected_dir]}，当前余额在{dir_label[actual_dir]}",
+                    title=f"{name} 为{cat_label}科目，正常余额应在{dir_label[expected_dir]}，当前余额在{dir_label[actual_dir]}",
                     layer="L3",
                     severity="HIGH",
                     status="review_required",
                     account_name=name,
                     amount=abs(net),
                     evidence=[
-                        f"科目「{name}」期末{'借方' if ending_debit > 0 else '贷方'}余额 {abs(net):,.2f}。",
-                        f"该科目属于{profile.category}类，正常余额应在{dir_label[expected_dir]}。",
+                        f"科目「{name}」({code}) 期末{'借方' if ending_debit > 0 else '贷方'}余额 {abs(net):,.2f}。",
+                        f"该科目属于{cat_label}，正常余额应在{dir_label[expected_dir]}。",
+                        voucher_evidence,
                     ],
                     calculation=f"期末余额 = {ending_debit:,.2f}(借) - {ending_credit:,.2f}(贷) = {net:,.2f}",
-                    recommendation=f"检查该科目全部分录方向。可能原因：1) 记账方向错误 2) 期末结转遗漏 3) 科目重分类需求（如应收账款明细贷方应重分类至预收账款）。",
+                    recommendation=f"核查以上凭证的分录方向是否正确。可能原因：1) 记账方向错误（借/贷记反）2) 期末结转遗漏 3) {cat_label}科目出现反向余额属于正常重分类（如应收账款贷方→应重分类至预收账款/合同负债）。",
                     requires_human_review=True,
                 )
             )
