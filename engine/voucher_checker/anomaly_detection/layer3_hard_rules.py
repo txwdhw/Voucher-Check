@@ -117,6 +117,10 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
     assets = 0.0
     liabilities = 0.0
     equity = 0.0
+    count_asset = 0
+    count_liability = 0
+    count_equity = 0
+    count_cost = 0       # 5xxx成本类(归入资产)
     skipped_2nd_level = 0  # 6位2级科目
     skipped_detail = 0     # 长编码明细科目
     skipped_pl = 0         # 损益类(6xxx)
@@ -143,22 +147,28 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
         if prefix == "1":
             # 资产类：借方为正，贷方为负（备抵科目如1231坏账准备/1602累计折旧自动扣减）
             assets += debit - credit
+            count_asset += 1
         elif prefix == "2":
             # 负债类：贷方为正
             liabilities += credit - debit
+            count_liability += 1
         elif prefix == "3":
             # 共同类：按余额方向分摊
             net = debit - credit
             if net > 0:
                 assets += net
+                count_asset += 1
             else:
                 liabilities += abs(net)
+                count_liability += 1
         elif prefix == "4":
             # 所有者权益类：贷方为正（4201库存股为借方余额→自动为负/扣减）
             equity += credit - debit
+            count_equity += 1
         elif prefix == "5":
             # 成本类：月末可能有余额，归入存货（资产）
             assets += debit - credit
+            count_cost += 1
         elif prefix == "6":
             # 损益类：不计入资产负债表等式
             skipped_pl += 1
@@ -181,15 +191,15 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
             severity="HIGH",
             status="review_required",
             evidence=[
-                f"资产总计：{assets:,.2f} （含成本类科目月末在产品余额）",
-                f"负债合计：{liabilities:,.2f}",
-                f"所有者权益合计：{equity:,.2f}",
+                f"资产总计：{assets:,.2f}（{count_asset}个资产科目 + {count_cost}个成本科目）",
+                f"负债合计：{liabilities:,.2f}（{count_liability}个负债科目）",
+                f"所有者权益合计：{equity:,.2f}（{count_equity}个权益科目）",
                 f"差额：{diff:,.2f}",
                 f"（仅统计4位1级科目：跳过2级{skipped_2nd_level}个、明细{skipped_detail}个、损益类{skipped_pl}个、未识别{skipped_unknown}个）",
-                f"分类依据：科目编码第1位（1=资产 2=负债 3=共同 4=权益 5=成本→资产 6=损益排除）",
+                "⚠ 此处为科目余额表汇总校验，不关联具体凭证。请导出恒等式明细Excel逐科目排查。",
             ],
             calculation=f"资产 ({assets:,.2f}) - (负债 ({liabilities:,.2f}) + 权益 ({equity:,.2f})) = {diff:,.2f}",
-            recommendation="导出恒等式明细Excel，逐科目核查：1) 是否有科目编码首位分类错误 2) 是否有科目余额方向异常 3) 备抵科目是否已在贷方正确扣减。",
+            recommendation="点击下方「导出恒等式明细」按钮生成Excel，逐科目比对：1) 科目余额表中资产/负债/权益各科目余额是否完整 2) 备抵科目(坏账准备/累计折旧等)是否在贷方 3) 是否有科目编码首位分类异常。R001不关联单张凭证——这是整个科目余额表的汇总平衡校验。",
             requires_human_review=True,
         )
     )
