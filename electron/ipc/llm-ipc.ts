@@ -3,6 +3,7 @@ import type { AskModelParams, AskModelResult, CheckReport } from '../../src/type
 import { TAX_TOOL_DEFINITIONS, executeTaxTool, searchWeb, setTaxToolContext, setDataSnapshotPath, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 import { readFile } from 'fs/promises';
+import { readFileSync, existsSync } from 'fs';
 
 type TextContent = { type: 'text'; text: string };
 type ImageContent = { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
@@ -572,7 +573,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
     '5. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性，不给出与客户税务身份矛盾的答案。',
     '6. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
     '7. **联网搜索**：你可以获取最新的互联网信息。当提示词中包含"联网搜索结果"时，请引用其中的具体信息和来源链接来回答问题。',
-    '8. **数据查询**：你拥有 query_financial_data 工具，可以动态查询已导入的财务原始数据（科目余额表/凭证行/文件清单）。当用户询问具体数据（如资产总计、某科目余额、某凭证详情、上传了哪些文件等）时，主动调用该工具获取准确数据后再回答，而不是说"我没有这个数据"。当用户询问当前检查报告中不存在的信息时，优先使用该工具查询。',
+    '8. **数据查询**：用户提示词中已包含「已导入财务数据摘要」（资产总计/负债/权益/科目Top15/文件清单），可直接引用其中的具体数值回答用户的数据类问题。如需查询摘要以外的详细数据（如全量科目、凭证明细），可使用 query_financial_data 工具。',
     '',
     auditCtx ? `## 当前检查报告\n${auditCtx}\n\n（注意：以上是引擎产出的问题清单。如需查询原始数据（如科目余额、凭证明细、文件清单），请使用 query_financial_data 工具。）` : ''
   ].filter(Boolean).join('\n');
@@ -734,9 +735,75 @@ async function verifyAnswer(
   return { passed: issues.length === 0, issues };
 }
 
+/**
+ * 从数据快照中提取关键财务指标，直接注入用户提示词。
+ * 无需 Function Calling 往返——LLM 在上下文中直接看到数据。
+ */
+function buildDataContext(params: AskModelParams): string {
+  const snapshotPath = params.context?.dataSnapshotPath;
+  if (!snapshotPath) return '';
+
+  try {
+    if (!existsSync(snapshotPath)) return '';
+
+    const raw = readFileSync(snapshotPath, 'utf-8');
+    const snapshot = JSON.parse(raw);
+    const summary = snapshot._summary;
+    if (!summary) return '';
+
+    const bs = summary.balance_sheet || {};
+    const lines: string[] = [];
+
+    lines.push('## 已导入财务数据摘要');
+    lines.push('');
+    lines.push('（以下数据从科目余额表按编码分类汇总，与资产负债表数据一致）');
+    lines.push('');
+
+    // 资产负债表关键指标
+    lines.push('### 资产负债表主要指标');
+    lines.push('| 项目 | 金额（元） |');
+    lines.push('|------|-----------|');
+    lines.push(`| 资产总计 | ${(bs.assets_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
+    lines.push(`| 负债合计 | ${(bs.liabilities_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
+    lines.push(`| 所有者权益合计 | ${(bs.equity_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
+    lines.push(`| 是否平衡 | ${bs.is_balanced ? '是 ✓' : '否 ✗（差额 ' + (bs.difference || 0).toLocaleString('zh-CN') + '）'} |`);
+
+    // Top 科目
+    const keyAccounts = summary.key_accounts || [];
+    if (keyAccounts.length > 0) {
+      lines.push('');
+      lines.push('### 余额最大的科目（Top 15）');
+      lines.push('| 编码 | 科目名称 | 期末借方 | 期末贷方 | 净值 |');
+      lines.push('|------|---------|---------|---------|------|');
+      for (const a of keyAccounts.slice(0, 15)) {
+        lines.push(`| ${a.code} | ${a.name} | ${(a.ending_debit || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} | ${(a.ending_credit || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} | ${(a.net_balance || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
+      }
+    }
+
+    // 文件清单
+    const files = snapshot.files || [];
+    if (files.length > 0) {
+      lines.push('');
+      lines.push('### 已上传文件');
+      lines.push('| 文件名 | 类型 |');
+      lines.push('|--------|------|');
+      for (const f of files) {
+        const typeLabel = {voucher: '凭证', balance: '科目余额表', bank_statement: '银行流水', unknown: '其他'} as Record<string, string>;
+        lines.push(`| ${f.name} | ${typeLabel[f.type] || f.type} |`);
+      }
+    }
+
+    return lines.join('\n');
+  } catch {
+    return '';
+  }
+}
+
 function buildUserPrompt(params: AskModelParams, auditCtx?: string): string {
   const context = params.context;
   const hasClientContext = Boolean(context?.clientName);
+  const dataContext = buildDataContext(params);
+
   const lines = [
     hasClientContext ? `客户：${context?.clientName}` : '',
     context?.period ? `期间：${context.period}` : '',
@@ -744,6 +811,7 @@ function buildUserPrompt(params: AskModelParams, auditCtx?: string): string {
     context?.taxpayerType ? `纳税人类型：${formatTaxpayerType(context.taxpayerType)}` : '',
     context?.accountingStandard ? `会计准则/制度：${formatAccountingStandard(context.accountingStandard)}` : '',
     auditCtx ? `当前检查报告（按问题相关性排序）：\n${auditCtx}` : '',
+    dataContext,
     `用户问题：${params.prompt}`
   ].filter(Boolean);
 
