@@ -3950,6 +3950,7 @@ select,
 .ai-summary-content p {
   margin: 4px 0;
   font-size: 13px;
+}
 
 /* ── 科目阈值面板 ── */
 
@@ -4199,6 +4200,4 @@ select,
 
 .threshold-table tbody tr:hover .threshold-cell-input {
   border-color: var(--line);
-}
-  line-height: 1.6;
 }
