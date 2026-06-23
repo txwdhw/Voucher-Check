@@ -17,6 +17,7 @@ export function ReportPanel() {
   const activeClient = useChatStore((state) =>
     state.clients.find((c) => c.id === state.activeClientId) ?? null
   );
+  const workspaceData = useChatStore((state) => state.workspaceData);
   const [isArtifactSectionOpen, setIsArtifactSectionOpen] = useState(true);
   const [isVoucherReportOpen, setIsVoucherReportOpen] = useState(true);
   const scopeId = activeClientId ?? 'unscoped';
@@ -375,6 +376,29 @@ function FindingCard({
 
   const handled = ['confirmed', 'ignored', 'waived'].includes(finding.status);
 
+  async function handleExportBalanceBreakdown() {
+    const wd = useChatStore.getState().workspaceData;
+    const clientId = useChatStore.getState().activeClientId;
+    const client = useChatStore.getState().clients.find((c) => c.id === clientId);
+    if (!clientId || !client) return;
+    const balanceFile = wd[clientId]?.files?.find((f) => f.type === 'balance');
+    if (!balanceFile) {
+      alert('未找到科目余额表文件。');
+      return;
+    }
+    try {
+      const result = await window.voucherAI.exportBalanceBreakdown({
+        balanceFilePath: balanceFile.path,
+        industry: client.industry
+      });
+      if (!result.ok) {
+        alert(result.message ?? '导出失败');
+      }
+    } catch (err) {
+      alert(`导出失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   function mark(status: FindingStatus, note: string) {
     onUpdateStatus(finding.finding_id, status, note);
   }
@@ -471,6 +495,15 @@ function FindingCard({
         >
           {isEvidenceOpen ? '收起证据' : '查看证据'}
         </button>
+        {finding.rule_id === 'L3-ANOM-R001' ? (
+          <button
+            type="button"
+            className="finding-action-button subtle"
+            onClick={() => void handleExportBalanceBreakdown()}
+          >
+            📊 导出恒等式明细
+          </button>
+        ) : null}
         {finding.ai_explanation ? (
           <button
             type="button"

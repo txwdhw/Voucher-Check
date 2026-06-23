@@ -373,27 +373,6 @@ export function WorkspaceSidebar({
     deleteClient(client.id);
   }
 
-  async function exportBalanceDetail() {
-    if (!menuClient) return;
-    const wd = workspaceData[menuClient.id];
-    const balanceFile = wd?.files?.find((f) => f.type === 'balance');
-    if (!balanceFile) {
-      alert('未找到科目余额表文件。请先选择月份并上传余额表。');
-      return;
-    }
-    try {
-      const result = await window.voucherAI.exportBalanceBreakdown({
-        balanceFilePath: balanceFile.path,
-        industry: menuClient.industry
-      });
-      if (!result.ok) {
-        alert(result.message ?? '导出失败');
-      }
-    } catch (err) {
-      alert(`导出失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
   function openClientMenu(
     clientId: string,
     event: MouseEvent<HTMLButtonElement | HTMLElement>
@@ -623,13 +602,6 @@ export function WorkspaceSidebar({
           }}>
             <IconSliders />
             <span>科目阈值</span>
-          </button>
-          <button onClick={() => {
-            setContextMenu(null);
-            void exportBalanceDetail();
-          }}>
-            <IconExport />
-            <span>导出恒等式明细</span>
           </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
