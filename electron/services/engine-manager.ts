@@ -188,6 +188,25 @@ export class EngineManager {
     return client.request('template.import', { filePath, industry, outputPath });
   }
 
+  async listThresholds(params: { industry: string; clientOverridesPath?: string }): Promise<{
+    accounts: Array<Record<string, unknown>>;
+    industry: string;
+    account_count: number;
+    client_overrides_count: number;
+  }> {
+    const client = await this.ensureClient();
+    return client.request('threshold.list', params);
+  }
+
+  async saveThresholdOverrides(params: { overrides: Record<string, unknown>; outputPath: string; industry: string }): Promise<{
+    ok: boolean;
+    count: number;
+    path: string;
+  }> {
+    const client = await this.ensureClient();
+    return client.request('threshold.save', params);
+  }
+
   async cancelCurrentTask() {
     if (this.client) {
       await this.client.request('engine.cancel', {});

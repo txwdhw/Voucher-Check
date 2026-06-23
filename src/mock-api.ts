@@ -121,6 +121,12 @@ export function installMockApi() {
     async importThresholdOverrides(_params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }> {
       return { ok: false, message: '浏览器模式下不支持导入阈值覆盖，请使用桌面端。' };
     },
+    async listThresholds(_params: { industry: string; clientOverridesPath?: string }): Promise<{ accounts: Array<Record<string, unknown>>; account_count: number; client_overrides_count: number }> {
+      return { accounts: [], account_count: 0, client_overrides_count: 0 };
+    },
+    async saveThresholdOverrides(_params: { overrides: Record<string, unknown>; outputPath: string; industry: string }): Promise<{ ok: boolean; count: number; path: string }> {
+      return { ok: false, count: 0, path: '', message: '浏览器模式下不支持保存阈值覆盖。' } as unknown as { ok: boolean; count: number; path: string };
+    },
     async runCheck(params: RunCheckParams): Promise<CheckReport> {
       const isRealJanuarySample = params.files.some((file) => file.name.includes('测试-凭证-1月'));
       const steps: EngineProgress[] = [

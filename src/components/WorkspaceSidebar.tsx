@@ -4,6 +4,7 @@ import type { AccountingStandard, TaxpayerType } from '../stores/chat-store';
 import type { EntityType } from '../types/api';
 import { FieldMappingPanel } from './FieldMappingPanel';
 import { ClientRuleConfigPanel } from './ClientRuleConfigPanel';
+import { AccountThresholdPanel } from './AccountThresholdPanel';
 
 const statusText = {
   ready: '待检查',
@@ -151,6 +152,7 @@ export function WorkspaceSidebar({
   const [isEditing, setIsEditing] = useState(false);
   const [fieldMappingOpen, setFieldMappingOpen] = useState(false);
   const [ruleConfigOpen, setRuleConfigOpen] = useState(false);
+  const [thresholdConfigOpen, setThresholdConfigOpen] = useState(false);
 
   const filteredClients = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -369,43 +371,6 @@ export function WorkspaceSidebar({
       return;
     }
     deleteClient(client.id);
-  }
-
-  async function exportThresholdTemplate() {
-    if (!menuClient) return;
-    try {
-      const result = await window.voucherAI.exportThresholdTemplate({
-        industry: menuClient.industry,
-        clientName: menuClient.shortName
-      });
-      if (!result.ok) {
-        alert(result.message ?? '导出失败');
-      }
-    } catch (err) {
-      alert(`导出失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  async function importThresholdOverrides() {
-    if (!menuClient) return;
-    const rootPath = normalizeWorkspaceRoot(workspaceRoot);
-    const wd = workspaceData[menuClient.id];
-    const clientFolder = wd?.folder?.clientPath ?? `${rootPath}/${menuClient.shortName}`;
-    const overridesPath = `${clientFolder}/account_threshold_overrides.json`;
-
-    try {
-      const result = await window.voucherAI.importThresholdOverrides({
-        industry: menuClient.industry,
-        clientOverridesPath: overridesPath
-      });
-      if (result.ok) {
-        alert(result.message ?? `成功导入 ${result.count ?? 0} 个科目的阈值覆盖。`);
-      } else {
-        alert(result.message ?? '导入失败');
-      }
-    } catch (err) {
-      alert(`导入失败：${err instanceof Error ? err.message : String(err)}`);
-    }
   }
 
   function openClientMenu(
@@ -633,17 +598,10 @@ export function WorkspaceSidebar({
           </button>
           <button onClick={() => {
             setContextMenu(null);
-            void exportThresholdTemplate();
+            setThresholdConfigOpen(true);
           }}>
-            <IconExport />
-            <span>导出阈值模板</span>
-          </button>
-          <button onClick={() => {
-            setContextMenu(null);
-            void importThresholdOverrides();
-          }}>
-            <IconImport />
-            <span>导入阈值覆盖</span>
+            <IconSliders />
+            <span>科目阈值</span>
           </button>
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
@@ -658,6 +616,10 @@ export function WorkspaceSidebar({
 
       {ruleConfigOpen ? (
         <ClientRuleConfigPanel onClose={() => setRuleConfigOpen(false)} />
+      ) : null}
+
+      {thresholdConfigOpen ? (
+        <AccountThresholdPanel onClose={() => setThresholdConfigOpen(false)} />
       ) : null}
 
       {editingClient ? (
@@ -838,20 +800,3 @@ function IconSettings() {
   );
 }
 
-function IconExport() {
-  return (
-    <MenuIcon>
-      <path d="M12 3v10M8 7l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </MenuIcon>
-  );
-}
-
-function IconImport() {
-  return (
-    <MenuIcon>
-      <path d="M12 21V11M8 17l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </MenuIcon>
-  );
-}

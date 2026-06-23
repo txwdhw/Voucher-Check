@@ -56,6 +56,12 @@ const voucherAI = {
   importThresholdOverrides(params: { industry: string; clientOverridesPath: string }): Promise<{ ok: boolean; count?: number; message?: string }> {
     return ipcRenderer.invoke('files:import-threshold-overrides', params);
   },
+  listThresholds(params: { industry: string; clientOverridesPath?: string }): Promise<{ accounts: Array<Record<string, unknown>>; account_count: number; client_overrides_count: number }> {
+    return ipcRenderer.invoke('threshold:list', params);
+  },
+  saveThresholdOverrides(params: { overrides: Record<string, unknown>; outputPath: string; industry: string }): Promise<{ ok: boolean; count: number; path: string }> {
+    return ipcRenderer.invoke('threshold:save', params);
+  },
   // ===== 引擎 =====
   runCheck(params: RunCheckParams): Promise<CheckReport> {
     return ipcRenderer.invoke('engine:run-check', params);

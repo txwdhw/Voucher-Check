@@ -143,6 +143,10 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             result = _template_export(params)
         elif method == "template.import":
             result = _template_import(params)
+        elif method == "threshold.list":
+            result = _threshold_list(params)
+        elif method == "threshold.save":
+            result = _threshold_save(params)
         elif method == "engine.cancel":
             result = {"ok": True}
         elif method == "engine.shutdown":
@@ -720,6 +724,69 @@ def _template_import(params: dict[str, Any]) -> dict[str, Any]:
             pass
 
     return result
+
+
+def _threshold_list(params: dict[str, Any]) -> dict[str, Any]:
+    """返回合并后的科目阈值矩阵（行业默认 + 客户覆盖）"""
+    from voucher_checker.anomaly_detection.account_threshold_io import _get_industry_defaults
+    from voucher_checker.anomaly_detection.account_classification import _get_client_overrides
+
+    industry = params.get("industry") or "manufacturing"
+    client_overrides_path = params.get("clientOverridesPath") or ""
+
+    defaults = _get_industry_defaults(industry)
+    client_overrides = _get_client_overrides(client_overrides_path if client_overrides_path else None)
+
+    # 合并：行业默认值 + 客户覆盖
+    merged: dict[str, dict[str, Any]] = {}
+    for name, row in defaults.items():
+        override = client_overrides.get(name, {})
+        merged[name] = dict(row)
+        # 用非 None 的覆盖值替换
+        for key in ("huanbi_threshold", "tongbi_threshold", "absolute_threshold",
+                     "z_warning", "z_alert", "z_critical"):
+            if key in override and override[key] is not None:
+                merged[name][key] = override[key]
+
+    # 按科目编码排序
+    sorted_accounts = sorted(merged.values(), key=lambda a: a.get("code", ""))
+
+    return {
+        "accounts": sorted_accounts,
+        "industry": industry,
+        "account_count": len(sorted_accounts),
+        "client_overrides_count": len(client_overrides),
+    }
+
+
+def _threshold_save(params: dict[str, Any]) -> dict[str, Any]:
+    """保存客户阈值覆盖到 JSON 文件"""
+    import json
+    from pathlib import Path
+    from datetime import datetime, timezone
+    from voucher_checker.anomaly_detection.account_classification import clear_client_overrides_cache
+
+    overrides = params.get("overrides") or {}
+    output_path = params.get("outputPath") or ""
+    industry = params.get("industry") or "manufacturing"
+
+    if not output_path:
+        raise ValueError("缺少 outputPath 参数")
+
+    output_data = {
+        "industry": industry,
+        "imported_at": datetime.now(timezone.utc).isoformat(),
+        "account_count": len(overrides),
+        "overrides": overrides,
+    }
+
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(output_data, f, ensure_ascii=False, indent=2)
+
+    clear_client_overrides_cache(output_path)
+
+    return {"ok": True, "count": len(overrides), "path": output_path}
 
 
 def serve(readline: Callable[[], str] = sys.stdin.readline) -> None:

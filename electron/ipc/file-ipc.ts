@@ -214,6 +214,14 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
     }
   });
 
+  ipcMain.handle('threshold:list', async (_event, params: { industry: string; clientOverridesPath?: string }) => {
+    return engineManager.listThresholds(params);
+  });
+
+  ipcMain.handle('threshold:save', async (_event, params: { overrides: Record<string, unknown>; outputPath: string; industry: string }) => {
+    return engineManager.saveThresholdOverrides(params);
+  });
+
 }
 
 async function readFileInfos(filePaths: string[]): Promise<FileInfo[]> {

@@ -34,6 +34,12 @@ const voucherAI = {
   importThresholdOverrides(params) {
     return ipcRenderer.invoke('files:import-threshold-overrides', params);
   },
+  listThresholds(params) {
+    return ipcRenderer.invoke('threshold:list', params);
+  },
+  saveThresholdOverrides(params) {
+    return ipcRenderer.invoke('threshold:save', params);
+  },
   runCheck(params) {
     return ipcRenderer.invoke('engine:run-check', params);
   },
