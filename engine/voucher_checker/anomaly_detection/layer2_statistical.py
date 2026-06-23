@@ -38,7 +38,7 @@ def check_statistical_thresholds(
     history_periods: list[list[VoucherLine]],
     config: dict[str, Any],
     capability: AnomalyCapability,
-    industry: str = "manufacturing",
+    industry: str = "制造业",
 ) -> list[Finding]:
     """运行 Layer 2 统计自适应阈值检查。
 

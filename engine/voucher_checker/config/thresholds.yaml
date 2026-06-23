@@ -27,7 +27,7 @@ l1:
     # 建筑业暂估场景豁免（特殊行业）
     construction_estimated_exemption:
       enabled: true
-      industry: construction
+      industry: 建筑业
       new_severity: MEDIUM
       # 摘要含这些关键词的暂估凭证借贷可能不平
       keywords:

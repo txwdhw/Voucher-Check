@@ -48,7 +48,7 @@ common:
     severity: MEDIUM
     frequency: 月
 
-manufacturing:
+制造业:
   - id: SV-MFG-001
     name: 领料出库
     triggers:
@@ -97,7 +97,7 @@ manufacturing:
     severity: MEDIUM
     frequency: 月
 
-retail:
+零售业:
   - id: SV-RTL-001
     name: 销售日报
     triggers:
@@ -131,7 +131,7 @@ retail:
     severity: LOW
     frequency: 月
 
-service:
+服务业:
   - id: SV-SVC-001
     name: 服务收入确认
     triggers:
@@ -166,7 +166,7 @@ service:
     severity: MEDIUM
     frequency: 月
 
-construction:
+建筑业:
   - id: SV-CON-001
     name: 工程结算
     triggers:
@@ -213,7 +213,7 @@ construction:
     severity: HIGH
     frequency: 月
 
-technology:
+科技公司:
   - id: SV-TEC-001
     name: 研发费用归集
     triggers:

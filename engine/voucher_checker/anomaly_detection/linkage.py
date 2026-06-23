@@ -53,11 +53,11 @@ def _get_industry_tax_rate(industry: str, model_config: dict[str, Any]) -> float
 
     # 3. 硬编码回退
     rates: dict[str, float] = {
-        "manufacturing": 0.13,
-        "retail": 0.13,
-        "service": 0.06,
-        "construction": 0.09,
-        "technology": 0.06,
+        "制造业": 0.13,
+        "零售业": 0.13,
+        "服务业": 0.06,
+        "建筑业": 0.09,
+        "科技公司": 0.06,
     }
     return rates.get(industry, 0.13)
 
@@ -90,7 +90,7 @@ def run_linkage_models(
     history_lines: list[VoucherLine] | None,
     config: dict[str, Any],
     capability: AnomalyCapability,
-    industry: str = "manufacturing",
+    industry: str = "制造业",
     taxpayer_type: str = "general_vat",
 ) -> list[Finding]:
     """运行已启用的联动模型，返回 Finding 列表。

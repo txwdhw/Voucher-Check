@@ -52,7 +52,7 @@ def test_combined_checks_manufacturing_general() -> None:
     ]
     result = run_combined_checks(
         lines=lines,
-        industry="manufacturing",
+        industry="制造业",
         taxpayer_type="general_vat",
     )
     assert result.combination["id"] == "MFG-G"
@@ -67,7 +67,7 @@ def test_combined_checks_retail_small_scale() -> None:
     ]
     result = run_combined_checks(
         lines=lines,
-        industry="retail",
+        industry="零售业",
         taxpayer_type="small_scale_vat",
     )
     assert result.combination["id"] == "RTL-S"
@@ -80,13 +80,13 @@ def test_combined_checks_respects_enabled_layers() -> None:
     ]
     with_l1 = run_combined_checks(
         lines=lines,
-        industry="retail",
+        industry="零售业",
         taxpayer_type="small_scale_vat",
         enabled_layers=["L1"],
     )
     without_l1 = run_combined_checks(
         lines=lines,
-        industry="retail",
+        industry="零售业",
         taxpayer_type="small_scale_vat",
         enabled_layers=[],
     )
@@ -96,7 +96,7 @@ def test_combined_checks_respects_enabled_layers() -> None:
 
 def test_combined_checks_all_combinations() -> None:
     """5 行业 × 2 纳税人 = 10 组合都应能运行"""
-    industries = ["manufacturing", "retail", "service", "construction", "technology"]
+    industries = ["制造业", "零售业", "服务业", "建筑业", "科技公司"]
     taxpayers = ["general_vat", "small_scale_vat"]
     for industry in industries:
         for taxpayer in taxpayers:
@@ -112,7 +112,7 @@ def test_exemption_store_lifecycle() -> None:
         rule_id="L2-001",
         reason="客户特殊业务",
         operator="张三",
-        scope={"industry": "retail", "taxpayer_type": "small_scale_vat"},
+        scope={"industry": "零售业", "taxpayer_type": "small_scale_vat"},
         level="rule",
     )
     rid = store.add(record)
@@ -138,7 +138,7 @@ def test_exemption_apply_match() -> None:
         rule_id="L1-005",
         reason="测试豁免",
         operator="测试员",
-        scope={"industry": "manufacturing"},
+        scope={"industry": "制造业"},
         level="rule",
     )
     store.add(record)
@@ -166,7 +166,7 @@ def test_exemption_apply_match() -> None:
         recommendation="",
         requires_human_review=False,
     )
-    active, exempted = apply_exemptions([f1, f2], store, {"industry": "manufacturing"})
+    active, exempted = apply_exemptions([f1, f2], store, {"industry": "制造业"})
     assert len(active) == 1
     assert len(exempted) == 1
     assert exempted[0].rule_id == "L1-005"
@@ -265,7 +265,7 @@ def test_explain_report_summary() -> None:
 
 def test_strict_vouchers_manufacturing() -> None:
     lines = [make_line(2, "记-001", "原材料", debit=1000, credit=0)]
-    findings = check_strict_vouchers(lines, "manufacturing", "general_vat")
+    findings = check_strict_vouchers(lines, "制造业", "general_vat")
     # 制造业必须存在原材料 + 应付账款 等刚性凭证
     assert isinstance(findings, list)
 
@@ -324,7 +324,7 @@ def test_combined_with_history_and_balance() -> None:
     ]
     result = run_combined_checks(
         lines=current_lines,
-        industry="manufacturing",
+        industry="制造业",
         taxpayer_type="general_vat",
         balance_accounts=balance_accounts,
         history_lines=history_lines,

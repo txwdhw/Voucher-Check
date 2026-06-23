@@ -39,7 +39,7 @@ def run_hard_rules(
     bank_statements: list[BankStatementLine] | None,
     config: dict[str, Any],
     capability: AnomalyCapability,
-    industry: str = "manufacturing",
+    industry: str = "制造业",
 ) -> list[Finding]:
     """运行全部硬约束规则。根据数据可用性自动跳过不适用的规则。"""
     findings: list[Finding] = []

@@ -135,8 +135,8 @@ def main():
     print(f"\n找到 {len(pairs)} 组测试数据\n")
 
     test_configs = [
-        ("manufacturing", "general_vat"),
-        ("service", "small_scale_vat"),
+        ("制造业", "general_vat"),
+        ("服务业", "small_scale_vat"),
     ]
 
     results = []

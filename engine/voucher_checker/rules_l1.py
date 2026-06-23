@@ -203,9 +203,9 @@ def check_debit_credit_balance(lines: list[VoucherLine]) -> list[Finding]:
     return findings
 
 
-def check_single_line_voucher(lines: list[VoucherLine], industry: str = "manufacturing") -> list[Finding]:
+def check_single_line_voucher(lines: list[VoucherLine], industry: str = "制造业") -> list[Finding]:
     findings: list[Finding] = []
-    severity = "INFO" if industry == "construction" else "LOW"
+    severity = "INFO" if industry == "建筑业" else "LOW"
     for index, (voucher_no, voucher_lines) in enumerate(group_by_voucher(lines).items(), start=1):
         if len(voucher_lines) != 1:
             continue
@@ -422,7 +422,7 @@ def check_account_balance(lines: list[VoucherLine]) -> list[Finding]:
     return findings
 
 
-def run_l1_checks(lines: list[VoucherLine], industry: str = "manufacturing") -> list[Finding]:
+def run_l1_checks(lines: list[VoucherLine], industry: str = "制造业") -> list[Finding]:
     """运行 L1 数据质量检查。
 
     industry 用于行业差异化阈值：

@@ -40,8 +40,8 @@ def patch_batch_io(monkeypatch):
 def test_submit_runs_and_completes(tmp_path, patch_batch_io):
     runner = BatchRunner(db_path=str(tmp_path / "batch.db"))
     books = [
-        {"name": "A", "industry": "manufacturing", "taxpayer_type": "general_vat", "voucher_path": "a.xlsx", "balance_path": "", "period": "2026-01"},
-        {"name": "B", "industry": "retail", "taxpayer_type": "small_scale_vat", "voucher_path": "b.xlsx", "balance_path": "", "period": "2026-01"},
+        {"name": "A", "industry": "制造业", "taxpayer_type": "general_vat", "voucher_path": "a.xlsx", "balance_path": "", "period": "2026-01"},
+        {"name": "B", "industry": "零售业", "taxpayer_type": "small_scale_vat", "voucher_path": "b.xlsx", "balance_path": "", "period": "2026-01"},
     ]
     task_id = "t-1"
     task = runner.submit(task_id, books, {"layers": ["L1"]}, on_progress=None)
@@ -60,7 +60,7 @@ def test_progress_callback_fires(tmp_path, patch_batch_io):
         received.append(t)
 
     books = [
-        {"name": "X", "industry": "service", "taxpayer_type": "general_vat", "voucher_path": "x.xlsx", "balance_path": "", "period": "2026-01"},
+        {"name": "X", "industry": "服务业", "taxpayer_type": "general_vat", "voucher_path": "x.xlsx", "balance_path": "", "period": "2026-01"},
     ]
     runner.submit("t-2", books, {}, on_progress=on_progress)
     # 至少应收到：running 起点 + per-book running + 末尾完成

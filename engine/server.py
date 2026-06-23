@@ -199,14 +199,14 @@ def run_check(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         return build_check_report(params, import_result, [])
 
     progress(task_id, "L1", "执行借贷平衡和摘要完整性检查", 55)
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     findings = run_l1_checks(import_result.lines, industry=industry)
 
     progress(task_id, "L2", "执行纳税人类型、行业和会计准则适配检查", 70)
     findings.extend(
         run_l2_checks(
             import_result.lines,
-            params.get("industry") or "manufacturing",
+            params.get("industry") or "制造业",
             params.get("taxpayerType") or "general_vat",
             params.get("accountingStandard") or "enterprise_standard",
             params.get("entityType") or "corporate",
@@ -270,7 +270,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
         progress(task_id, "导入", "字段映射或文件解析失败", 100)
         return build_check_report(params, import_result, [])
 
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     taxpayer_type = params.get("taxpayerType") or "general_vat"
     accounting_standard = params.get("accountingStandard") or "enterprise_standard"
     entity_type = params.get("entityType") or "corporate"
@@ -683,7 +683,7 @@ def _template_export(params: dict[str, Any]) -> dict[str, Any]:
     """导出科目阈值 Excel 模板"""
     from voucher_checker.anomaly_detection.account_threshold_io import export_account_threshold_template
 
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     output_path = params.get("outputPath") or ""
     if not output_path:
         raise ValueError("缺少 outputPath 参数")
@@ -699,7 +699,7 @@ def _template_import(params: dict[str, Any]) -> dict[str, Any]:
     from voucher_checker.anomaly_detection.account_classification import clear_client_overrides_cache
 
     file_path = params.get("filePath") or ""
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     output_path = params.get("outputPath") or ""
     if not file_path:
         raise ValueError("缺少 filePath 参数")
@@ -731,7 +731,7 @@ def _threshold_list(params: dict[str, Any]) -> dict[str, Any]:
     from voucher_checker.anomaly_detection.account_threshold_io import _get_industry_defaults
     from voucher_checker.anomaly_detection.account_classification import _get_client_overrides
 
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     client_overrides_path = params.get("clientOverridesPath") or ""
 
     defaults = _get_industry_defaults(industry)
@@ -768,7 +768,7 @@ def _threshold_save(params: dict[str, Any]) -> dict[str, Any]:
 
     overrides = params.get("overrides") or {}
     output_path = params.get("outputPath") or ""
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
 
     if not output_path:
         raise ValueError("缺少 outputPath 参数")

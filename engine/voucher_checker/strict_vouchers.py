@@ -81,11 +81,11 @@ def check_strict_vouchers(
 
 def industry_to_yaml_key(industry: str) -> str | None:
     mapping = {
-        "manufacturing": "manufacturing",
-        "retail": "retail",
-        "service": "service",
-        "construction": "construction",
-        "technology": "technology",
+        "制造业": "制造业",
+        "零售业": "零售业",
+        "服务业": "服务业",
+        "建筑业": "建筑业",
+        "科技公司": "科技公司",
     }
     return mapping.get(industry)
 

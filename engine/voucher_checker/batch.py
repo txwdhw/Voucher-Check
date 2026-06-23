@@ -88,7 +88,7 @@ class BatchRunner:
             items = [
                 AccountBookItem(
                     name=ab.get("name", f"账套{i + 1}"),
-                    industry=ab.get("industry", "manufacturing"),
+                    industry=ab.get("industry", "制造业"),
                     taxpayer_type=ab.get("taxpayer_type", "general_vat"),
                     voucher_path=ab.get("voucher_path", ""),
                     balance_path=ab.get("balance_path", ""),

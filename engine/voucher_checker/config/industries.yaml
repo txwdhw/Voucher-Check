@@ -3,7 +3,7 @@
 industries:
   manufacturing:
     name_zh: 制造业
-    name_en: manufacturing
+    name_en: 制造业
     description: 含来料加工、一般工贸
     default_accounting_standard: enterprise_standard
     keywords_for_detection:  # 用于自动检测行业
@@ -14,7 +14,7 @@ industries:
       - "主营业务成本"
   retail:
     name_zh: 零售业
-    name_en: retail
+    name_en: 零售业
     description: 含超市、百货、电商零售
     default_accounting_standard: enterprise_standard
     keywords_for_detection:
@@ -25,7 +25,7 @@ industries:
       - "收银"
   service:
     name_zh: 服务业
-    name_en: service
+    name_en: 服务业
     description: 含鉴证咨询、信息技术服务、租赁
     default_accounting_standard: enterprise_standard
     keywords_for_detection:
@@ -35,7 +35,7 @@ industries:
       - "技术服务"
   construction:
     name_zh: 建筑业
-    name_en: construction
+    name_en: 建筑业
     description: 含房建、市政、装饰、安装
     default_accounting_standard: enterprise_standard
     keywords_for_detection:
@@ -45,7 +45,7 @@ industries:
       - "农民工"
   technology:
     name_zh: 科技公司
-    name_en: technology
+    name_en: 科技公司
     description: 含软件开发、集成电路、互联网平台
     default_accounting_standard: enterprise_standard
     keywords_for_detection:

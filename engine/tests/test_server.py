@@ -60,7 +60,7 @@ def test_combined_check_returns_frontend_report_shape() -> None:
         "params": {
             "taskId": "combined-test",
             "files": SAMPLE_FILES,
-            "industry": "retail",
+            "industry": "零售业",
             "taxpayerType": "small_scale_vat",
             "accountingStandard": "small_business_standard",
             "options": {"layers": ["L1", "L2"], "enableLlmSummary": False},
@@ -106,7 +106,7 @@ def test_exemption_add_list_revoke() -> None:
             "reason": "单元测试创建的豁免",
             "operator": "tester",
             "status": "trial",
-            "scope": {"industry": "manufacturing"},
+            "scope": {"industry": "制造业"},
         },
     })
     assert add_resp is not None

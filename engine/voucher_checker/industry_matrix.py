@@ -1,7 +1,7 @@
 INDUSTRIES = {
-    "manufacturing": "制造业",
-    "retail": "零售业",
-    "service": "服务业",
-    "construction": "建筑业",
-    "technology": "科技公司",
+    "制造业": "制造业",
+    "零售业": "零售业",
+    "服务业": "服务业",
+    "建筑业": "建筑业",
+    "科技公司": "科技公司",
 }

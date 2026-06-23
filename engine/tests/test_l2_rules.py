@@ -86,7 +86,7 @@ def test_manufacturing_revenue_without_cost_chain_requires_review() -> None:
             line(2, "记-001", "应收账款", 1000, 0),
             line(3, "记-001", "主营业务收入", 0, 1000),
         ],
-        "manufacturing",
+        "制造业",
     )
 
     assert len(findings) == 1
@@ -192,7 +192,7 @@ def test_retail_gift_card_requires_advance_receipt_credit() -> None:
             line(2, "记-001", "银行存款", 1000, 0, summary="会员储值卡充值"),
             line(3, "记-001", "主营业务收入", 0, 1000, summary="会员储值卡充值"),
         ],
-        "retail",
+        "零售业",
     )
 
     assert len(findings) == 1
@@ -205,7 +205,7 @@ def test_retail_cash_pos_requires_collection_debit() -> None:
             line(2, "记-001", "应收账款", 1000, 0, summary="门店POS销售"),
             line(3, "记-001", "主营业务收入", 0, 1000, summary="门店POS销售"),
         ],
-        "retail",
+        "零售业",
     )
 
     assert len(findings) == 1
@@ -218,7 +218,7 @@ def test_retail_sales_allowance_requires_counterparty_account() -> None:
             line(2, "记-001", "主营业务收入", 100, 0, summary="销售折让"),
             line(3, "记-001", "销售折让", 0, 100, summary="销售折让"),
         ],
-        "retail",
+        "零售业",
     )
 
     assert len(findings) == 1
@@ -231,7 +231,7 @@ def test_run_l2_checks_combines_taxpayer_industry_and_standard_rules() -> None:
             line(2, "记-001", "应交税费-应交增值税-销项税额", 0, 60),
             line(3, "记-002", "主营业务收入", 0, 1000),
         ],
-        industry="manufacturing",
+        industry="制造业",
         taxpayer_type="small_scale_vat",
         accounting_standard="enterprise_standard",
     )

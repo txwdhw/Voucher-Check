@@ -5,7 +5,7 @@ def test_generate_markdown_report_renders_summary_and_findings() -> None:
     report = {
         "report_id": "R20260615120000",
         "created_at": "2026-06-15T12:00:00+00:00",
-        "industry": "manufacturing",
+        "industry": "制造业",
         "taxpayer_type": "small_scale_vat",
         "accounting_standard": "small_business_standard",
         "score": 83,
@@ -56,7 +56,7 @@ def test_generate_markdown_report_handles_clean_report() -> None:
         {
             "report_id": "R1",
             "created_at": "2026-06-15T12:00:00+00:00",
-            "industry": "service",
+            "industry": "服务业",
             "score": 100,
             "issues_by_severity": {"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0},
             "input_files": [],

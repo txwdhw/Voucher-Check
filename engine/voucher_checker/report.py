@@ -9,7 +9,7 @@ from .importer import ImportResult
 
 def build_demo_report(params: dict[str, Any]) -> dict[str, Any]:
     files = params.get("files") or []
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     taxpayer_type = params.get("taxpayerType") or "general_vat"
     accounting_standard = params.get("accountingStandard") or "enterprise_standard"
 
@@ -83,7 +83,7 @@ def build_check_report(
     findings: list[Finding],
 ) -> dict[str, Any]:
     files = params.get("files") or []
-    industry = params.get("industry") or "manufacturing"
+    industry = params.get("industry") or "制造业"
     taxpayer_type = params.get("taxpayerType") or "general_vat"
     accounting_standard = params.get("accountingStandard") or "enterprise_standard"
     issues = {"HIGH": 0, "MEDIUM": 0, "LOW": 0, "INFO": 0}
@@ -461,11 +461,11 @@ def format_taxpayer_type(value: Any) -> str:
 
 def format_industry(value: Any) -> str:
     labels = {
-        "manufacturing": "制造业",
-        "retail": "零售业",
-        "service": "服务业",
-        "construction": "建筑业",
-        "technology": "科技公司",
+        "制造业": "制造业",
+        "零售业": "零售业",
+        "服务业": "服务业",
+        "建筑业": "建筑业",
+        "科技公司": "科技公司",
     }
     return labels.get(str(value), str(value))
 

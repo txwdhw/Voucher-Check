@@ -83,7 +83,7 @@ def main() -> None:
                 "method": "voucher.check",
                 "params": {
                     "taskId": "selftest",
-                    "industry": "manufacturing",
+                    "industry": "制造业",
                     "files": [
                         {
                             "path": str(voucher_path),

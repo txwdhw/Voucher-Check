@@ -70,7 +70,7 @@ def adapter_debit_credit_balance(lines, params, alias):  # noqa: ARG001
 
 
 def adapter_single_line_voucher(lines, params, alias):  # noqa: ARG001
-    industry = params.get("industry", "manufacturing")
+    industry = params.get("industry", "制造业")
     return check_single_line_voucher(lines, industry=industry)
 
 
@@ -126,23 +126,23 @@ def adapter_small_scale_tax_exempt(lines, params, alias):  # noqa: ARG001
 
 
 def adapter_manufacturing_cost_chain(lines, params, alias):  # noqa: ARG001
-    return check_manufacturing_cost_chain(lines, "manufacturing")
+    return check_manufacturing_cost_chain(lines, "制造业")
 
 
 def adapter_retail_cost_chain(lines, params, alias):  # noqa: ARG001
-    return check_retail_cost_chain(lines, "retail")
+    return check_retail_cost_chain(lines, "零售业")
 
 
 def adapter_retail_gift_card(lines, params, alias):  # noqa: ARG001
-    return check_retail_gift_card(lines, "retail")
+    return check_retail_gift_card(lines, "零售业")
 
 
 def adapter_retail_cash_pos(lines, params, alias):  # noqa: ARG001
-    return check_retail_cash_pos(lines, "retail")
+    return check_retail_cash_pos(lines, "零售业")
 
 
 def adapter_retail_sales_allowance(lines, params, alias):  # noqa: ARG001
-    return check_retail_sales_allowance(lines, "retail")
+    return check_retail_sales_allowance(lines, "零售业")
 
 
 # L2 - 行业

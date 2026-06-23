@@ -10,7 +10,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_cost_chain
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     params:
       cost_keywords: ["主营业务成本", "库存商品", "生产成本"]
     description: 制造业存在收入但未识别到主营业务成本结转
@@ -22,7 +22,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_inventory_variance
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     params:
       variance_threshold: 0.05
     description: 在产品或产成品余额变动 > 5%
@@ -34,7 +34,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_manufacturing_overhead_categories
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     params:
       required_categories: ["工资", "折旧", "水电", "物料消耗"]
       min_match: 2
@@ -47,7 +47,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_outsourcing
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     params: {}
     description: 摘要含委外应匹配委托加工物资
     category: industry
@@ -58,7 +58,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_estimated_reversal
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     params: {}
     description: 暂估入账应在下月或同月有红字冲回
     category: industry
@@ -69,7 +69,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_consumption_tax
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     applicable_taxpayer_types: [general_vat]
     params:
       taxable_products: ["化妆品", "烟", "酒", "小汽车", "电池", "涂料"]
@@ -82,7 +82,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_manufacturing_export_refund
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 出口业务应有应收出口退税或出口退税科目
@@ -94,7 +94,7 @@ rules:
     enabled: true
     default_severity: HIGH
     function: check_small_scale_vat_detail_accounts
-    applicable_industries: [manufacturing]
+    applicable_industries: [制造业]
     applicable_taxpayer_types: [small_scale_vat]
     params: {}
     description: 小规模制造业出现一般纳税人进项税明细科目
@@ -109,7 +109,7 @@ rules:
     enabled: true
     default_severity: HIGH
     function: check_retail_cost_chain
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     params: {}
     description: 零售业有销售应匹配库存商品/主营业务成本
     category: industry
@@ -120,7 +120,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_retail_price_variance
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 售价金额核算应有商品进销差价结转
@@ -132,7 +132,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_retail_deemed_sales
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     params: {}
     description: 赠送/积分/捆绑/福利应有销项税或进项转出
     category: industry_tax
@@ -143,7 +143,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_retail_gift_card
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     params: {}
     description: 充值卡/购物卡应有预收账款或合同负债贷方
     category: industry
@@ -154,7 +154,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_retail_cash_pos
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     params: {}
     description: 实体店应有现金或 POS 收款
     category: industry
@@ -165,7 +165,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_retail_consignment
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 联营扣点应有应付账款—联营方
@@ -177,7 +177,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_retail_sales_allowance
-    applicable_industries: [retail]
+    applicable_industries: [零售业]
     applicable_taxpayer_types: [small_scale_vat]
     params: {}
     description: 小规模销售折让应冲减应收账款
@@ -192,7 +192,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_service_revenue_cost_match
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     params: {}
     description: 收入与劳务成本应在同期间
     category: industry
@@ -203,7 +203,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_service_deferred_revenue
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     params: {}
     description: 项目/服务期应匹配预收账款或合同负债
     category: industry
@@ -214,7 +214,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_service_payroll_ratio
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     params:
       ratio_threshold: 0.80
     description: 工资/收入 > 80% 时提示
@@ -226,7 +226,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_service_intermediary
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 代收/代付应有其他应付款或应收账款过路
@@ -238,7 +238,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_service_consulting_differential
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 经纪代理/鉴证咨询应有差额征税科目
@@ -250,7 +250,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_service_reduced_rate_eligibility
-    applicable_industries: [service]
+    applicable_industries: [服务业]
     applicable_taxpayer_types: [small_scale_vat]
     params:
       ineligible_subindustries: ["建筑设计", "娱乐服务", "鉴证咨询", "转让土地使用权"]
@@ -266,7 +266,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_construction_settlement_match
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     params:
       variance_threshold: 0.10
     description: 工程施工与工程结算按完工进度匹配
@@ -278,7 +278,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_construction_contract_cost
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     params: {}
     description: 合同履约成本应高频出现
     category: industry
@@ -289,7 +289,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_construction_advance_receipt
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     params: {}
     description: 预收/备料款应有预收账款
     category: industry
@@ -300,7 +300,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_construction_migrant_wage
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     params: {}
     description: 农民工工资应有专户
     category: industry
@@ -311,7 +311,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_construction_subcontracting
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     params: {}
     description: 分包结算应有应付账款—分包方
     category: industry
@@ -322,7 +322,7 @@ rules:
     enabled: true
     default_severity: HIGH
     function: check_construction_mixed_vat
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 同账套不得混用简易计税与销项税额
@@ -334,7 +334,7 @@ rules:
     enabled: true
     default_severity: HIGH
     function: check_construction_simplified_vat
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 简易计税项目无进项抵扣
@@ -346,7 +346,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_construction_small_scale_differential
-    applicable_industries: [construction]
+    applicable_industries: [建筑业]
     applicable_taxpayer_types: [small_scale_vat]
     params: {}
     description: 小规模不可差额征税
@@ -361,7 +361,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_technology_rd_categories
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     params:
       required_categories: ["工资", "折旧", "材料", "技术服务"]
       min_match: 2
@@ -374,7 +374,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_technology_shared_assets
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     params: {}
     description: 研发用固定资产折旧应有研发支出—折旧
     category: industry
@@ -385,7 +385,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_technology_government_grants
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     params: {}
     description: 政府补助应有递延收益或其他收益
     category: industry
@@ -396,7 +396,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_technology_software_refund
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 软件即征即退应有其他收益—政府补助
@@ -408,7 +408,7 @@ rules:
     enabled: true
     default_severity: MEDIUM
     function: check_technology_software_rate
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 自产软件 13% 与外购软件转售 6% 区分
@@ -420,7 +420,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_technology_rd_super_deduction
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     applicable_taxpayer_types: [general_vat]
     params: {}
     description: 研发费用加计扣除应归集到研发支出
@@ -432,7 +432,7 @@ rules:
     enabled: true
     default_severity: LOW
     function: check_technology_small_scale_rd
-    applicable_industries: [technology]
+    applicable_industries: [科技公司]
     applicable_taxpayer_types: [small_scale_vat]
     params: {}
     description: 小规模无加计扣除但仍应规范归集

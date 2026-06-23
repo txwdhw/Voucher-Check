@@ -25,7 +25,7 @@ def check_fixed_thresholds(
     history_lines: list[VoucherLine] | None,
     config: dict[str, Any],
     capability: AnomalyCapability,
-    industry: str = "manufacturing",
+    industry: str = "制造业",
     yoy_history_lines: list[VoucherLine] | None = None,
 ) -> list[Finding]:
     """运行 Layer 1 固定百分比阈值检查。

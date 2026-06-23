@@ -115,7 +115,7 @@ export const useChatStore = create<ChatState>()(
       activeClientId: null,
       messages: [],
       files: [],
-      industry: 'manufacturing',
+      industry: '制造业',
       progress: null,
       activeReport: null,
       isRunning: false,
@@ -505,7 +505,7 @@ export const useChatStore = create<ChatState>()(
           activeClientId,
           workspaceRoot: normalizeWorkspaceRoot(state.workspaceRoot),
           activeModelId: state.activeModelId || 'auto',
-          industry: state.industry || 'manufacturing'
+          industry: state.industry || '制造业'
         };
       },
       onRehydrateStorage: () => (state) => {

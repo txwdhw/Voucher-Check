@@ -23,7 +23,7 @@ def run_anomaly_checks(
     history_lines: list[VoucherLine] | None = None,
     history_periods: list[list[VoucherLine]] | None = None,
     bank_statements: list[BankStatementLine] | None = None,
-    industry: str = "manufacturing",
+    industry: str = "制造业",
     taxpayer_type: str = "general_vat",
     anomaly_config: dict[str, Any] | None = None,
 ) -> list[Finding]:

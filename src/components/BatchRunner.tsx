@@ -241,7 +241,7 @@ export function BatchRunner({ onClose }: { onClose: () => void }) {
                   />
                   <span className="batch-client-name">{client.name}</span>
                   <span className="batch-client-meta">
-                    {client.industry === 'manufacturing' ? '制造' : client.industry === 'service' ? '服务' : client.industry}
+                    {client.industry === '制造业' ? '制造' : client.industry === '服务业' ? '服务' : client.industry}
                     {' · '}
                     {client.taxpayerType === 'general_vat' ? '一般' : client.taxpayerType === 'small_scale_vat' ? '小规模' : '非VAT'}
                     {' · '}

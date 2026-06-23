@@ -421,7 +421,7 @@ def check_non_vat_subject_uses_vat_accounts(lines: list[VoucherLine], taxpayer_t
 
 
 def check_manufacturing_cost_chain(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry != "manufacturing" or not has_revenue(lines):
+    if industry != "制造业" or not has_revenue(lines):
         return []
     if any(contains_any(line.account_name, PRODUCTION_COST_KEYWORDS) for line in lines):
         return []
@@ -447,7 +447,7 @@ def check_manufacturing_cost_chain(lines: list[VoucherLine], industry: str) -> l
 
 
 def check_retail_cost_chain(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry != "retail" or not has_revenue(lines):
+    if industry != "零售业" or not has_revenue(lines):
         return []
     if any(contains_any(line.account_name, RETAIL_COST_KEYWORDS) for line in lines):
         return []
@@ -473,7 +473,7 @@ def check_retail_cost_chain(lines: list[VoucherLine], industry: str) -> list[Fin
 
 
 def check_retail_gift_card(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry != "retail":
+    if industry != "零售业":
         return []
 
     findings: list[Finding] = []
@@ -509,7 +509,7 @@ def check_retail_gift_card(lines: list[VoucherLine], industry: str) -> list[Find
 
 
 def check_retail_cash_pos(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry != "retail":
+    if industry != "零售业":
         return []
 
     findings: list[Finding] = []
@@ -550,7 +550,7 @@ def check_retail_cash_pos(lines: list[VoucherLine], industry: str) -> list[Findi
 
 
 def check_retail_sales_allowance(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry != "retail":
+    if industry != "零售业":
         return []
 
     findings: list[Finding] = []
@@ -583,7 +583,7 @@ def check_retail_sales_allowance(lines: list[VoucherLine], industry: str) -> lis
 
 
 def check_non_construction_project_accounts(lines: list[VoucherLine], industry: str) -> list[Finding]:
-    if industry == "construction":
+    if industry == "建筑业":
         return []
 
     suspicious_lines = [line for line in lines if contains_any(line.account_name, CONSTRUCTION_ACCOUNT_KEYWORDS)]
@@ -1400,7 +1400,7 @@ def check_mfg_overhead_components(lines: list[VoucherLine], industry: str) -> li
 
     制造费用借方应包含"工资/折旧/水电/物料消耗"4 类中至少 2 类。
     """
-    if industry != "manufacturing":
+    if industry != "制造业":
         return []
 
     moh_lines = [line for line in lines if contains_any(line.account_name, ("制造费用",))]
@@ -1445,7 +1445,7 @@ def check_mfg_consignment(lines: list[VoucherLine], industry: str) -> list[Findi
 
     摘要含"委外"或科目含"委托加工物资"时，必须存在对应的应付款项。
     """
-    if industry != "manufacturing":
+    if industry != "制造业":
         return []
 
     consign_lines = [
@@ -1489,7 +1489,7 @@ def check_mfg_estimated_reversal(lines: list[VoucherLine], industry: str) -> lis
 
     摘要含"暂估"的凭证在当月或次月应有红字冲回（对应借贷方向相反）。
     """
-    if industry != "manufacturing":
+    if industry != "制造业":
         return []
 
     estimate_lines = [
@@ -1547,7 +1547,7 @@ def check_mfg_consumption_tax(lines: list[VoucherLine], industry: str, taxpayer_
     涉及应税消费品（化妆品/烟酒/小汽车等）的制造企业，
     一般纳税人应计提消费税。
     """
-    if industry != "manufacturing" or taxpayer_type != "general_vat":
+    if industry != "制造业" or taxpayer_type != "general_vat":
         return []
 
     consumer_lines = [
@@ -1594,7 +1594,7 @@ def check_mfg_export_rebate(lines: list[VoucherLine], industry: str, taxpayer_ty
 
     摘要含"出口"/"FOB"/"报关单"时，应有出口退税相关科目。
     """
-    if industry != "manufacturing" or taxpayer_type != "general_vat":
+    if industry != "制造业" or taxpayer_type != "general_vat":
         return []
 
     export_lines = [
@@ -1642,7 +1642,7 @@ def check_service_revenue_cost_match(lines: list[VoucherLine], industry: str) ->
 
     服务业有主营业务收入时，应有对应的主营业务成本或劳务成本。
     """
-    if industry != "service":
+    if industry != "服务业":
         return []
 
     revenue_lines = [
@@ -1702,7 +1702,7 @@ def check_service_cross_period_revenue(lines: list[VoucherLine], industry: str) 
 
     摘要含"项目"/"服务期"时，应匹配"预收账款"或"合同负债"。
     """
-    if industry != "service":
+    if industry != "服务业":
         return []
 
     period_revenue_lines = [
@@ -1752,7 +1752,7 @@ def check_service_salary_ratio(lines: list[VoucherLine], industry: str) -> list[
 
     应付职工薪酬贷方发生额 / 主营业务收入 > 80% 时触发。
     """
-    if industry != "service":
+    if industry != "服务业":
         return []
 
     salary_lines = [
@@ -1800,7 +1800,7 @@ def check_service_agency_transactions(lines: list[VoucherLine], industry: str, t
 
     摘要含"代收"/"代付"时，应有"其他应付款"或"其他应收款"对应。
     """
-    if industry != "service" or taxpayer_type != "general_vat":
+    if industry != "服务业" or taxpayer_type != "general_vat":
         return []
 
     agency_lines = [
@@ -1846,7 +1846,7 @@ def check_service_certification_vat(lines: list[VoucherLine], industry: str, tax
 
     摘要含"鉴证"/"咨询"的业务应关注差额征税合规性。
     """
-    if industry != "service" or taxpayer_type != "general_vat":
+    if industry != "服务业" or taxpayer_type != "general_vat":
         return []
 
     cert_lines = [
@@ -1883,7 +1883,7 @@ def check_service_small_scale_rate_restriction(
 
     服务业小规模可享受 3%→1% 优惠，但建筑设计/娱乐服务/鉴证咨询不适用。
     """
-    if industry != "service" or taxpayer_type != "small_scale_vat":
+    if industry != "服务业" or taxpayer_type != "small_scale_vat":
         return []
 
     restricted_keywords = ("建筑设计", "娱乐服务", "娱乐", "鉴证", "咨询", "审计", "评估", "法律")

@@ -12,15 +12,15 @@ const statusText = {
   clean: '低风险'
 };
 
-const defaultIndustry = 'manufacturing';
+const defaultIndustry = '制造业';
 const defaultTaxpayerType: TaxpayerType = 'general_vat';
 const defaultAccountingStandard: AccountingStandard = 'enterprise_standard';
 const industries = [
-  { id: 'manufacturing', label: '制造业' },
-  { id: 'retail', label: '零售业' },
-  { id: 'service', label: '服务业' },
-  { id: 'construction', label: '建筑业' },
-  { id: 'technology', label: '科技公司' }
+  { id: '制造业', label: '制造业' },
+  { id: '零售业', label: '零售业' },
+  { id: '服务业', label: '服务业' },
+  { id: '建筑业', label: '建筑业' },
+  { id: '科技公司', label: '科技公司' }
 ];
 const taxpayerTypes: Array<{ id: TaxpayerType; label: string }> = [
   { id: 'general_vat', label: '一般纳税人' },
