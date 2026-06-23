@@ -149,6 +149,8 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             result = _threshold_save(params)
         elif method == "threshold.balance-breakdown":
             result = _threshold_balance_breakdown(params)
+        elif method == "data.query":
+            result = _data_query(params)
         elif method == "engine.cancel":
             result = {"ok": True}
         elif method == "engine.shutdown":
@@ -342,6 +344,29 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
     report_dict["score_breakdown"] = score_payload
     report_dict["enhanced_report"] = enhanced_report
     report_dict["metadata"] = {**(enhanced_report.get("metadata") or {}), "v3": True}
+    # 保存数据快照（供 LLM Function Calling 动态查询）
+    data_snapshot_path = params.get("dataSnapshotPath") or ""
+    report_dict["data_snapshot_path"] = data_snapshot_path
+    if data_snapshot_path and import_result.lines:
+        try:
+            from voucher_checker.checker import save_data_snapshot
+            # 构建 file_types 映射
+            file_types: dict[str, str] = {}
+            for f in files:
+                name = (f.get("name") or "").lower()
+                ftype = f.get("type") or "unknown"
+                file_types[f.get("name") or f.get("path") or ""] = ftype
+            source_files = list({ln.source_file for ln in import_result.lines if ln.source_file})
+            save_data_snapshot(
+                lines=import_result.lines,
+                balance_accounts=balance_accounts if balance_accounts else None,
+                output_path=data_snapshot_path,
+                source_files=source_files,
+                file_types=file_types,
+            )
+        except Exception:
+            pass  # 快照保存失败不影响主检查流程
+
     # markdown 报告不在检查时生成，由前端显式调用 report.generate 时再生成
     return report_dict
 
@@ -789,6 +814,27 @@ def _threshold_save(params: dict[str, Any]) -> dict[str, Any]:
     clear_client_overrides_cache(output_path)
 
     return {"ok": True, "count": len(overrides), "path": output_path}
+
+
+def _data_query(params: dict[str, Any]) -> dict[str, Any]:
+    """通用数据查询——LLM 自行组合参数动态查询已导入数据"""
+    from voucher_checker.checker import query_data_snapshot
+
+    snapshot_path = params.get("snapshotPath") or ""
+    if not snapshot_path:
+        return {"error": "缺少 snapshotPath 参数"}
+
+    return query_data_snapshot(
+        snapshot_path=snapshot_path,
+        source=params.get("source") or "balance",
+        search=params.get("search") or "",
+        filter_code_prefix=params.get("filter_code_prefix") or "",
+        aggregate=params.get("aggregate") or "list",
+        aggregate_field=params.get("aggregate_field") or "",
+        top_n=int(params.get("top_n") or 50),
+        order_by=params.get("order_by") or "",
+        order_dir=params.get("order_dir") or "desc",
+    )
 
 
 def _threshold_balance_breakdown(params: dict[str, Any]) -> dict[str, Any]:

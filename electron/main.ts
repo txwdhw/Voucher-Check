@@ -7,6 +7,7 @@ import { registerLlmIpc } from './ipc/llm-ipc.js';
 import { registerManagementIpc } from './ipc/management-ipc.js';
 import { registerSettingsIpc } from './ipc/settings-ipc.js';
 import { EngineManager } from './services/engine-manager.js';
+import { setDataQueryFn } from './services/agent-tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,6 +49,9 @@ app.whenReady().then(() => {
     projectRoot: path.resolve(__dirname, '../..'),
     userDataPath: app.getPath('userData')
   });
+
+  // 注册财务数据查询函数（供 LLM Function Calling 使用）
+  setDataQueryFn((params: Record<string, any>) => engineManager!.queryData(params));
 
   registerFileIpc(ipcMain, engineManager);
   registerSettingsIpc(ipcMain);

@@ -1,6 +1,6 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
-import { TAX_TOOL_DEFINITIONS, executeTaxTool, searchWeb, setTaxToolContext, type TaxToolContext } from '../services/agent-tools.js';
+import { TAX_TOOL_DEFINITIONS, executeTaxTool, searchWeb, setTaxToolContext, setDataSnapshotPath, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 import { readFile } from 'fs/promises';
 
@@ -143,6 +143,9 @@ export function registerLlmIpc(ipcMain: IpcMain) {
 
     try {
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
+      // 设置数据快照路径（供 Financial Data Query 工具使用）
+      const snapshotPath = params.context?.report?.data_snapshot_path || '';
+      if (snapshotPath) setDataSnapshotPath(snapshotPath);
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const modelCap = getModelCapability(runtimeModel.id);
 

@@ -221,6 +221,146 @@ def run_combined_checks(
     )
 
 
+def save_data_snapshot(
+    lines: list[VoucherLine],
+    balance_accounts: list[BalanceAccount] | None,
+    output_path: str,
+    source_files: list[str],
+    file_types: dict[str, str] | None = None,
+) -> str:
+    """保存导入数据快照为 JSON，供 LLM Function Calling 动态查询。
+
+    包含：科目余额表明细、凭证行、文件清单。
+    """
+    import json
+    from pathlib import Path
+
+    snapshot: dict[str, Any] = {
+        "files": [],
+        "balance_accounts": [],
+        "voucher_lines": [],
+    }
+
+    # 文件清单
+    types = file_types or {}
+    for fp in source_files:
+        name = Path(fp).name
+        snapshot["files"].append({
+            "name": name,
+            "path": fp,
+            "type": types.get(name, types.get(fp, "unknown")),
+        })
+
+    # 科目余额表
+    if balance_accounts:
+        for acc in balance_accounts:
+            snapshot["balance_accounts"].append({
+                "code": (acc.account_code or "").strip(),
+                "name": (acc.account_name or "").strip(),
+                "opening_debit": acc.opening_debit or 0,
+                "opening_credit": acc.opening_credit or 0,
+                "period_debit": acc.period_debit or 0,
+                "period_credit": acc.period_credit or 0,
+                "ending_debit": acc.ending_debit or 0,
+                "ending_credit": acc.ending_credit or 0,
+            })
+
+    # 凭证行（仅保存关键字段，避免文件过大）
+    for line in lines:
+        snapshot["voucher_lines"].append({
+            "voucher_no": (line.voucher_no or "").strip(),
+            "voucher_date": str(line.voucher_date or ""),
+            "account_code": (line.account_code or "").strip(),
+            "account_name": (line.account_name or "").strip(),
+            "debit": line.debit_amount or 0,
+            "credit": line.credit_amount or 0,
+            "summary": (line.summary or "").strip()[:200],
+        })
+
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(snapshot, f, ensure_ascii=False, indent=2)
+    return output_path
+
+
+def query_data_snapshot(
+    snapshot_path: str,
+    source: str = "balance",
+    search: str = "",
+    filter_code_prefix: str = "",
+    aggregate: str = "list",
+    aggregate_field: str = "",
+    top_n: int = 50,
+    order_by: str = "",
+    order_dir: str = "desc",
+) -> dict[str, Any]:
+    """通用数据查询——LLM 自行组合参数查询已保存的数据快照。"""
+    import json
+
+    try:
+        with open(snapshot_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return {"error": f"数据快照不存在或无法读取：{snapshot_path}"}
+
+    # 选择数据源
+    if source == "balance":
+        rows: list[dict[str, Any]] = data.get("balance_accounts", [])
+    elif source == "voucher":
+        rows = data.get("voucher_lines", [])
+    elif source == "files":
+        return {"total": len(data.get("files", [])), "files": data.get("files", [])}
+    else:
+        return {"error": f"未知数据源：{source}，可选 balance/voucher/files"}
+
+    # 过滤
+    if filter_code_prefix:
+        rows = [r for r in rows if str(r.get("code", "")).startswith(filter_code_prefix)]
+    if search:
+        search_lower = search.lower()
+        rows = [r for r in rows if
+            search_lower in str(r.get("name", "")).lower() or
+            search_lower in str(r.get("code", "")).lower() or
+            search_lower in str(r.get("voucher_no", "")).lower() or
+            search_lower in str(r.get("summary", "")).lower()
+        ]
+
+    total = len(rows)
+
+    # 排序
+    if order_by:
+        reverse = order_dir == "desc"
+        try:
+            rows.sort(key=lambda r: r.get(order_by, 0) or 0, reverse=reverse)
+        except Exception:
+            pass  # 排序列不存在则跳过
+
+    # 聚合
+    if aggregate == "sum":
+        if not aggregate_field:
+            return {"error": "聚合模式需要指定 aggregate_field"}
+        total_val = sum(r.get(aggregate_field, 0) or 0 for r in rows)
+        return {"aggregate": "sum", "field": aggregate_field, "value": round(total_val, 2), "count": total}
+
+    elif aggregate == "count":
+        return {"aggregate": "count", "value": total}
+
+    elif aggregate == "list":
+        result_rows = rows[:max(1, min(top_n, 200))]
+        # 截断大字段
+        for r in result_rows:
+            if "summary" in r and len(str(r["summary"])) > 100:
+                r["summary"] = str(r["summary"])[:100] + "..."
+        return {"total": total, "returned": len(result_rows), "rows": result_rows}
+
+    elif aggregate == "top":
+        result_rows = rows[:max(1, min(top_n, 200))]
+        return {"total": total, "returned": len(result_rows), "rows": result_rows}
+
+    else:
+        return {"error": f"未知聚合模式：{aggregate}，可选 sum/count/list/top"}
+
+
 def _run_rule(
     rule: dict[str, Any],
     lines: list[VoucherLine],

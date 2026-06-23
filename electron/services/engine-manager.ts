@@ -215,6 +215,11 @@ export class EngineManager {
     return client.request('threshold.balance-breakdown', params);
   }
 
+  async queryData(params: Record<string, any>): Promise<Record<string, any>> {
+    const client = await this.ensureClient();
+    return client.request('data.query', params);
+  }
+
   async cancelCurrentTask() {
     if (this.client) {
       await this.client.request('engine.cancel', {});

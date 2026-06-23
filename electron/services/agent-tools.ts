@@ -683,9 +683,14 @@ export type TaxToolContext = {
 };
 
 let _taxContext: TaxToolContext = {};
+let _dataSnapshotPath: string = '';
 
 export function setTaxToolContext(ctx: TaxToolContext) {
   _taxContext = ctx;
+}
+
+export function setDataSnapshotPath(path: string) {
+  _dataSnapshotPath = path;
 }
 
 // ── OpenAI Function Calling 兼容的工具定义 ──
@@ -823,6 +828,54 @@ export const TAX_TOOL_DEFINITIONS = [
         required: ['query']
       }
     }
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: 'query_financial_data',
+      description: '通用财务数据查询工具。从已导入的科目余额表、凭证、文件清单中按条件查询数据。支持按科目名/编码搜索、按编码前缀过滤、汇总求和、排序取TopN等。当用户询问上传文件的具体数据（如资产总计、某科目余额、某凭证详情、文件清单等）时使用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          source: {
+            type: 'string',
+            enum: ['balance', 'voucher', 'files'],
+            description: '数据源：balance=科目余额表, voucher=凭证行, files=上传文件清单'
+          },
+          search: {
+            type: 'string',
+            description: '搜索关键词,模糊匹配科目名称/编码/凭证号/摘要,空字符串=不搜索'
+          },
+          filter_code_prefix: {
+            type: 'string',
+            description: '按科目编码前缀过滤。如"1"=全部资产类,"1001"=库存现金,"1122"=应收账款。空字符串=不过滤。注意:取资产总计应传"1",取负债总计应传"2"'
+          },
+          aggregate: {
+            type: 'string',
+            enum: ['sum', 'count', 'list', 'top'],
+            description: '聚合方式: sum=按aggregate_field求和, count=计数, list=列出明细(默认), top=取前N(需配合top_n和order_by)'
+          },
+          aggregate_field: {
+            type: 'string',
+            description: '聚合字段(aggregate=sum时必填)。常用: ending_debit(期末借方), ending_credit(期末贷方), period_debit(本期借方), period_credit(本期贷方), debit(借方发生额), credit(贷方发生额)'
+          },
+          top_n: {
+            type: 'integer',
+            description: '返回行数上限,默认50,最大200。仅aggregate=list/top时有效'
+          },
+          order_by: {
+            type: 'string',
+            description: '排序字段。仅aggregate=list/top时有效'
+          },
+          order_dir: {
+            type: 'string',
+            enum: ['desc', 'asc'],
+            description: '排序方向: desc=降序, asc=升序。默认desc'
+          }
+        },
+        required: ['source']
+      }
+    }
   }
 ];
 
@@ -851,6 +904,8 @@ export async function executeTaxTool(
       return generateReportSection(args.section_type);
     case 'web_search':
       return searchWebByQuery(args.query ?? '');
+    case 'query_financial_data':
+      return queryFinancialData(args);
     case 'create_exemption':
       return createExemptionRequest(args.finding_id, args.reason, args.operator);
     default:
@@ -1017,4 +1072,44 @@ function createExemptionRequest(findingId: string, reason: string, operator?: st
     '',
     '请在应用界面中确认此豁免。AI 不能直接修改检查结果或创建豁免——此操作为只读提示。'
   ].filter(Boolean).join('\n');
+}
+
+// ── 通用财务数据查询 ──
+
+async function queryFinancialData(args: Record<string, any>): Promise<string> {
+  if (!_dataSnapshotPath) {
+    return '数据快照路径未设置，无法查询。请先完成凭证检查后再试。';
+  }
+
+  try {
+    const params = {
+      snapshotPath: _dataSnapshotPath,
+      source: args.source || 'balance',
+      search: args.search || '',
+      filter_code_prefix: args.filter_code_prefix || '',
+      aggregate: args.aggregate || 'list',
+      aggregate_field: args.aggregate_field || '',
+      top_n: args.top_n || 50,
+      order_by: args.order_by || '',
+      order_dir: args.order_dir || 'desc',
+    };
+
+    const result = await callDataQuery(params);
+    return JSON.stringify(result, null, 2);
+  } catch (err) {
+    return `数据查询失败：${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+let _dataQueryFn: ((params: Record<string, any>) => Promise<Record<string, any>>) | null = null;
+
+export function setDataQueryFn(fn: (params: Record<string, any>) => Promise<Record<string, any>>) {
+  _dataQueryFn = fn;
+}
+
+async function callDataQuery(params: Record<string, any>): Promise<Record<string, any>> {
+  if (!_dataQueryFn) {
+    return { error: '数据查询接口未注册' };
+  }
+  return _dataQueryFn(params);
 }

@@ -32,6 +32,8 @@ export interface RunCheckParams {
   entityType?: EntityType;
   clientName?: string;
   clientRuleOverrides?: ClientRuleOverride[];
+  /** 数据快照保存路径（供LLM Function Calling动态查询） */
+  dataSnapshotPath?: string;
   options: {
     enableLlmSummary: boolean;
     layers: Array<'L1' | 'L2' | 'L3'>;
@@ -122,6 +124,8 @@ export interface CheckReport {
   import_errors: ImportError[];
   ai_summary?: string;
   markdown_report?: string;
+  /** 数据快照文件路径（供LLM Function Calling动态查询） */
+  data_snapshot_path?: string;
 }
 
 export interface ModelConfig {

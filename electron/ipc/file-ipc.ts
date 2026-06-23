@@ -238,6 +238,10 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
     });
   });
 
+  ipcMain.handle('data:query', async (_event, params: Record<string, any>) => {
+    return engineManager.queryData(params);
+  });
+
 }
 
 async function readFileInfos(filePaths: string[]): Promise<FileInfo[]> {

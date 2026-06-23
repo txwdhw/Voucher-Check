@@ -329,6 +329,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         accountingStandard: activeClient.accountingStandard,
         entityType: activeClient.entityType,
         clientRuleOverrides: activeClient.ruleOverrides ?? [],
+        dataSnapshotPath: activeFolder ? `${activeFolder.periodPath}/imported_data.json` : '',
         options: {
           enableLlmSummary: false,
           layers: ['L1', 'L2', 'L3']
