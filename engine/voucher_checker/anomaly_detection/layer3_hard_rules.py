@@ -241,6 +241,10 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
 
         ending_debit = acc.ending_debit or 0
         ending_credit = acc.ending_credit or 0
+        period_debit = acc.period_debit or 0
+        period_credit = acc.period_credit or 0
+        opening_debit = acc.opening_debit or 0
+        opening_credit = acc.opening_credit or 0
         net = ending_debit - ending_credit
 
         if abs(net) < 100:
@@ -250,30 +254,50 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
 
         if actual_dir != expected_dir:
             dir_label = {"debit": "借方", "credit": "贷方"}
+            has_period_activity = period_debit > 0 or period_credit > 0
 
             # 从凭证行中找出涉及该科目异常方向的凭证号
-            # 1级科目名称可能与凭证行名称一致（如"应收账款"），也可能凭证行用简称
             related_vouchers: set[str] = set()
-            for line in lines:
-                line_name = line.account_name.strip()
-                # 精确匹配 或 1级科目名包含在凭证行中 或 凭证行名包含1级科目名
-                name_match = (
-                    line_name == name or
-                    name in line_name or
-                    line_name in name
-                )
-                if name_match and (
-                    (actual_dir == "credit" and line.credit_amount > 0) or
-                    (actual_dir == "debit" and line.debit_amount > 0)
-                ):
-                    related_vouchers.add(line.voucher_no)
+            if has_period_activity:
+                for line in lines:
+                    line_name = line.account_name.strip()
+                    name_match = (
+                        line_name == name or
+                        name in line_name or
+                        line_name in name
+                    )
+                    if name_match and (
+                        (actual_dir == "credit" and line.credit_amount > 0) or
+                        (actual_dir == "debit" and line.debit_amount > 0)
+                    ):
+                        related_vouchers.add(line.voucher_no)
 
-            voucher_list = sorted(related_vouchers)[:10]  # 最多10个
-            voucher_str = "、".join(voucher_list) if voucher_list else "（凭证行中未找到匹配分录）"
-            voucher_evidence = (
-                f"涉及凭证（{len(voucher_list)}张）：{voucher_str}"
-                if voucher_list else voucher_str
-            )
+            # 根据本期是否有发生额，构建不同的证据和建议
+            if has_period_activity:
+                voucher_list = sorted(related_vouchers)[:10]
+                voucher_str = "、".join(voucher_list) if voucher_list else ""
+                voucher_evidence = (
+                    f"涉及凭证（{len(voucher_list)}张）：{voucher_str}"
+                    if voucher_list
+                    else f"本期发生额：借{period_debit:,.2f} / 贷{period_credit:,.2f}（未匹配到具体凭证号）"
+                )
+                recommendation = (
+                    f"本期有发生额，请核查以上凭证的借贷方向是否正确。"
+                    f"可能原因：1) 记账方向错误（借/贷记反）2) 期末结转遗漏 "
+                    f"3) {cat_label}科目出现反向余额属于正常重分类（如应收账款贷方→应重分类至预收账款/合同负债）。"
+                )
+            else:
+                opening_net = opening_debit - opening_credit
+                voucher_evidence = (
+                    f"本期无发生额（借{period_debit:,.2f} / 贷{period_credit:,.2f}），"
+                    f"期末余额来自期初余额（借{opening_debit:,.2f} / 贷{opening_credit:,.2f}）。"
+                )
+                recommendation = (
+                    f"本期无发生额，期末反向余额为历史累计数，不涉及本期凭证。建议："
+                    f"1) 检查期初余额结转是否正确 "
+                    f"2) {cat_label}科目出现反向余额应评估是否需要重分类（如应收账款贷方→预收账款/合同负债）"
+                    f"3) 如属已知历史问题，可在豁免中心添加豁免。"
+                )
 
             findings.append(
                 Finding(
@@ -292,7 +316,7 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
                         voucher_evidence,
                     ],
                     calculation=f"期末余额 = {ending_debit:,.2f}(借) - {ending_credit:,.2f}(贷) = {net:,.2f}",
-                    recommendation=f"核查以上凭证的分录方向是否正确。可能原因：1) 记账方向错误（借/贷记反）2) 期末结转遗漏 3) {cat_label}科目出现反向余额属于正常重分类（如应收账款贷方→应重分类至预收账款/合同负债）。",
+                    recommendation=recommendation,
                     requires_human_review=True,
                 )
             )
