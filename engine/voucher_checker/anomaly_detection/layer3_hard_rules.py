@@ -200,16 +200,30 @@ def check_accounting_equation(balance_accounts: list[BalanceAccount], industry: 
 # R002: 科目余额方向异常
 # ============================================================
 
+# 资产类备抵科目——编码虽以1开头，但正常余额在贷方
+_CONTRA_ASSET_CODES: set[str] = {
+    "1231",  # 坏账准备
+    "1407",  # 商品进销差价
+    "1471",  # 存货跌价准备
+    "1476",  # 合同资产减值准备
+    "1502",  # 债权投资减值准备
+    "1512",  # 长期股权投资减值准备
+    "1602",  # 累计折旧
+    "1603",  # 固定资产减值准备
+    "1612",  # 使用权资产累计折旧
+    "1613",  # 使用权资产减值准备
+    "1702",  # 累计摊销
+    "1703",  # 无形资产减值准备
+}
+
+
 def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[BalanceAccount], industry: str = "") -> list[Finding]:
     """检查各科目期末余额方向是否符合会计原理
 
-    按科目编码第1位判定: 1xxx=资产(借方)/2xxx=负债(贷方)/4xxx=权益(贷方)
-    同时从凭证行中提取涉及该科目异常余额方向的凭证号。
+    按科目编码判定: 1xxx=资产(借方)/2xxx=负债(贷方)/4xxx=权益(贷方)
+    资产类备抵科目(坏账准备/累计折旧/累计摊销等)正常余额在贷方，已排除误报。
     """
     findings: list[Finding] = []
-
-    # 类别中文标签映射
-    CAT_CN = {"asset": "资产类", "liability": "负债类", "equity": "所有者权益类", "cost": "成本类"}
 
     for acc in balance_accounts:
         name = acc.account_name.strip() if acc.account_name else ""
@@ -217,18 +231,23 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
         if not name:
             continue
 
-        # 仅检查4位1级科目，跳过明细科目（明细科目是1级科目的辅助核算拆分，余额已汇总到1级）
-        # 如"1122001 应收账款-天慕然公司"的6位编码应跳过，只检查"1122 应收账款"
+        # 仅检查4位1级科目
         if len(code) != 4:
             continue
 
-        # 按科目编码第1位判定类别
+        # 按科目编码判定类别和正常余额方向
         prefix = code[0]
+        is_contra = code in _CONTRA_ASSET_CODES
         expected_dir: str | None = None
         cat_label: str = "其他"
         if prefix == "1":
-            expected_dir = "debit"
-            cat_label = "资产类"
+            if is_contra:
+                # 备抵科目（累计折旧/坏账准备等），正常余额在贷方
+                expected_dir = "credit"
+                cat_label = "资产类(备抵)"
+            else:
+                expected_dir = "debit"
+                cat_label = "资产类"
         elif prefix == "2":
             expected_dir = "credit"
             cat_label = "负债类"
@@ -281,23 +300,37 @@ def check_balance_direction(lines: list[VoucherLine], balance_accounts: list[Bal
                     if voucher_list
                     else f"本期发生额：借{period_debit:,.2f} / 贷{period_credit:,.2f}（未匹配到具体凭证号）"
                 )
-                recommendation = (
-                    f"本期有发生额，请核查以上凭证的借贷方向是否正确。"
-                    f"可能原因：1) 记账方向错误（借/贷记反）2) 期末结转遗漏 "
-                    f"3) {cat_label}科目出现反向余额属于正常重分类（如应收账款贷方→应重分类至预收账款/合同负债）。"
-                )
+                if is_contra:
+                    recommendation = (
+                        f"本期有发生额，该科目为资产备抵科目，正常余额在贷方，当前出现借方余额属异常。"
+                        f"可能原因：1) 相关资产已处置但未同步转销备抵科目（如固定资产出售后未转销累计折旧）"
+                        f"2) 计提分录方向错误 3) 前期差错更正。请核查以上凭证。"
+                    )
+                else:
+                    recommendation = (
+                        f"本期有发生额，请核查以上凭证的借贷方向是否正确。"
+                        f"可能原因：1) 记账方向错误（借/贷记反）2) 期末结转遗漏 "
+                        f"3) {cat_label}科目出现反向余额属于正常重分类（如应收账款贷方→应重分类至预收账款/合同负债）。"
+                    )
             else:
                 opening_net = opening_debit - opening_credit
                 voucher_evidence = (
                     f"本期无发生额（借{period_debit:,.2f} / 贷{period_credit:,.2f}），"
                     f"期末余额来自期初余额（借{opening_debit:,.2f} / 贷{opening_credit:,.2f}）。"
                 )
-                recommendation = (
-                    f"本期无发生额，期末反向余额为历史累计数，不涉及本期凭证。建议："
-                    f"1) 检查期初余额结转是否正确 "
-                    f"2) {cat_label}科目出现反向余额应评估是否需要重分类（如应收账款贷方→预收账款/合同负债）"
-                    f"3) 如属已知历史问题，可在豁免中心添加豁免。"
-                )
+                if is_contra:
+                    recommendation = (
+                        f"本期无发生额，该科目为资产备抵科目（正常余额在贷方），当前出现借方余额为历史累计数。建议："
+                        f"1) 检查期初余额结转是否正确 2) 相关资产是否已处置但备抵科目未同步转销 "
+                        f"3) 如属已知历史问题，可在豁免中心添加豁免。"
+                    )
+                else:
+                    recommendation = (
+                        f"本期无发生额，期末反向余额为历史累计数，不涉及本期凭证。建议："
+                        f"1) 检查期初余额结转是否正确 "
+                        f"2) {cat_label}科目出现反向余额应评估是否需要重分类（如应收账款贷方→预收账款/合同负债）"
+                        f"3) 如属已知历史问题，可在豁免中心添加豁免。"
+                    )
 
             findings.append(
                 Finding(
