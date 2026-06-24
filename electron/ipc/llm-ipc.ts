@@ -110,7 +110,9 @@ async function streamWithToolCallLoop(
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
-        }
+        },
+        1,        // 不重试（流式重试会导致重复输出）
+        600_000   // 10分钟超时（思考不截断）
       );
 
       if (!response.ok || !response.body) {
@@ -153,6 +155,12 @@ async function streamWithToolCallLoop(
               const parsed = JSON.parse(data) as ChatResponse;
               const delta = parsed.choices?.[0]?.delta;
               if (!delta) continue;
+
+              // 调试：记录 delta 中存在的字段
+              if (round === 1 && !roundContent && !toolCallsAcc.size) {
+                const keys = Object.keys(delta).filter(k => delta[k as keyof typeof delta]);
+                if (keys.length) console.log(`[llm] first delta keys: ${keys.join(', ')}`);
+              }
 
               // reasoning_content → 包 <think> 标签转发
               if (delta.reasoning_content) {
@@ -529,13 +537,13 @@ async function askModelWithRetry(
   throw lastError ?? new Error('请求失败');
 }
 
-async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 2): Promise<Response> {
+async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 2, timeoutMs = 30000): Promise<Response> {
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
       const response = await fetch(url, { ...init, signal: controller.signal });
       clearTimeout(timeout);
       return response;
