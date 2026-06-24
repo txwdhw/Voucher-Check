@@ -400,8 +400,10 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         || params.context?.report?.data_snapshot_path
         || '';
       if (snapshotPath) setDataSnapshotPath(snapshotPath);
+      sender.send('llm:stream-chunk', { streamId, content: '[step1]' });
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const modelCap = getModelCapability(runtimeModel.id);
+      sender.send('llm:stream-chunk', { streamId, content: `[step1-ok: ${runtimeModel.model}]` });
 
       // 检查图片支持
       if (params.images?.length) {
@@ -469,6 +471,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       ];
 
       // ── 流式 + 工具调用循环 ──
+      sender.send('llm:stream-chunk', { streamId, content: '[step2-calling]' });
       const answer = await streamWithToolCallLoop(
         runtimeModel, messages, tools, sender, streamId, temperature
       );
