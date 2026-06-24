@@ -101,27 +101,37 @@ async function streamWithToolCallLoop(
         body.tools = tools;
       }
 
-      const response = await fetchWithRetry(
-        `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${runtimeModel.apiKey}`,
-            'Content-Type': 'application/json',
+      if (round === 1) {
+        sender.send('llm:stream-chunk', { streamId, content: '[请求中...]' });
+      }
+
+      let response: Response;
+      try {
+        response = await fetchWithRetry(
+          `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${runtimeModel.apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
           },
-          body: JSON.stringify(body),
-        },
-        1,        // 不重试（流式重试会导致重复输出）
-        600_000   // 10分钟超时（思考不截断）
-      );
+          0,        // 不重试
+          600_000   // 10分钟超时
+        );
+        if (round === 1) {
+          sender.send('llm:stream-chunk', { streamId, content: `[已连接 HTTP ${response.status}]` });
+        }
+      } catch (fetchErr: any) {
+        sender.send('llm:stream-chunk', { streamId, content: `[请求失败: ${fetchErr?.message || String(fetchErr)}]` });
+        throw fetchErr;
+      }
 
       if (!response.ok || !response.body) {
         const errorText = await response.text().catch(() => '');
         console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
-        // 如果已有内容就保留，否则显示错误
-        if (!fullContent) {
-          sender.send('llm:stream-chunk', { streamId, content: `请求失败：HTTP ${response.status}` });
-        }
+        sender.send('llm:stream-chunk', { streamId, content: `[HTTP错误 ${response.status}: ${errorText.slice(0,200)}]` });
         break;
       }
 
