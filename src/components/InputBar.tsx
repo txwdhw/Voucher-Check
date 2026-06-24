@@ -492,7 +492,9 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     options: { silentSuccess?: boolean } = {}
   ): Promise<ImportPreviewResult | null> {
     try {
-      const preview = await window.voucherAI.previewImport({ files: selectedFiles });
+      const folder = useChatStore.getState().workspaceData[activeClientId ?? '']?.folder;
+      const dataSnapshotPath = folder ? `${folder.periodPath}/imported_data.json` : '';
+      const preview = await window.voucherAI.previewImport({ files: selectedFiles, dataSnapshotPath });
       if (!options.silentSuccess || !preview.ok || preview.warnings.length) {
         addMessage({
           id: crypto.randomUUID(),

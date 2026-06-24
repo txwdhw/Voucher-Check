@@ -105,7 +105,7 @@ export class EngineManager {
     });
   }
 
-  async previewImport(params: Pick<RunCheckParams, 'files'>): Promise<unknown> {
+  async previewImport(params: Pick<RunCheckParams, 'files' | 'dataSnapshotPath'>): Promise<unknown> {
     const client = await this.ensureClient();
     return client.request('voucher.import.preview', params);
   }

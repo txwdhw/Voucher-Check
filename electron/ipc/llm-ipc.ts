@@ -8,11 +8,14 @@ import { readFileSync, existsSync } from 'fs';
 type TextContent = { type: 'text'; text: string };
 type ImageContent = { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
 type MessageContent = string | (TextContent | ImageContent)[];
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: MessageContent; tool_call_id?: string };
+type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: MessageContent; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
 type ChatResponse = {
   choices?: Array<{
     message?: { content?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
-    delta?: { content?: string };
+    delta?: {
+      content?: string;
+      tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+    };
   }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   error?: { message?: string };
@@ -57,6 +60,201 @@ const FALLBACK_CHAIN = ['deepseek-v4-pro', 'deepseek-v4-flash', 'glm', 'kimi', '
 
 function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
+// ── 流式 + 工具调用循环 ──
+
+async function streamWithToolCallLoop(
+  runtimeModel: RuntimeModelConfig,
+  messages: ChatMessage[],
+  tools: any[] | undefined,
+  sender: WebContents,
+  streamId: string,
+  temperature: number,
+): Promise<string> {
+  let currentMessages = [...messages];
+  let fullContent = '';
+  let round = 0;
+  const maxRounds = 3;
+  const HARD_TIMEOUT_MS = 180_000; // 3分钟硬超时
+  const TOOL_TIMEOUT_MS = 20_000;  // 单个工具执行超时
+  const startTime = Date.now();
+
+  while (round < maxRounds) {
+    // 硬超时检查
+    if (Date.now() - startTime > HARD_TIMEOUT_MS) {
+      console.error(`[llm] hard timeout after ${HARD_TIMEOUT_MS}ms at round ${round}`);
+      sender.send('llm:stream-chunk', { streamId, content: '\n\n[回答超时，请重试或简化问题]' });
+      break;
+    }
+
+    round++;
+
+    const body: any = {
+      model: runtimeModel.model,
+      temperature,
+      messages: currentMessages,
+      stream: true,
+    };
+    if (tools && tools.length > 0) {
+      body.tools = tools;
+    }
+
+    const response = await fetchWithRetry(
+      `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${runtimeModel.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }
+    );
+
+    if (!response.ok || !response.body) {
+      const errorText = await response.text().catch(() => '');
+      console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
+      sender.send('llm:stream-error', { streamId, error: `HTTP ${response.status}: ${errorText}` });
+      return fullContent || '';
+    }
+
+    // 首次流开始时发送 stream-start
+    if (round === 1) {
+      sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model, imageCount: 0 });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let roundContent = '';
+    const toolCallsAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
+
+    try {
+      while (true) {
+        // 硬超时检查
+        if (Date.now() - startTime > HARD_TIMEOUT_MS) {
+          reader.cancel();
+          break;
+        }
+
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          const data = trimmed.slice(5).trim();
+          if (data === '[DONE]') break;
+
+          try {
+            const parsed = JSON.parse(data) as ChatResponse;
+            const delta = parsed.choices?.[0]?.delta;
+            if (!delta) continue;
+
+            // 文本 chunk → 转发到渲染进程
+            if (delta.content) {
+              roundContent += delta.content;
+              fullContent += delta.content;
+              sender.send('llm:stream-chunk', { streamId, content: delta.content });
+            }
+
+            // 工具调用 chunk → 累积
+            if (delta.tool_calls) {
+              for (const tc of delta.tool_calls) {
+                const idx = tc.index ?? 0;
+                const entry = toolCallsAcc.get(idx) || { id: '', name: '', arguments: '' };
+                if (tc.id) entry.id = tc.id;
+                if (tc.function?.name) entry.name += tc.function.name;
+                if (tc.function?.arguments) entry.arguments += tc.function.arguments;
+                toolCallsAcc.set(idx, entry);
+              }
+            }
+          } catch {
+            // 非 JSON 行，跳过
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    // 如果有有效的工具调用 → 执行工具并继续循环
+    if (toolCallsAcc.size > 0) {
+      const toolCalls = Array.from(toolCallsAcc.values()).filter(
+        tc => tc.name && tc.arguments
+      );
+
+      if (toolCalls.length === 0) {
+        // 工具调用解析失败（空name或空arguments）→ 不再循环，直接返回已有文本
+        console.warn('[llm] tool calls parsed but all have empty name/arguments, breaking loop');
+        break;
+      }
+
+      console.log(`[llm] round ${round}: executing ${toolCalls.length} tool(s): ${toolCalls.map(tc => tc.name).join(', ')}`);
+
+      // 将助手消息（含 tool_calls）加入对话
+      currentMessages.push({
+        role: 'assistant',
+        content: roundContent || '',
+        tool_calls: toolCalls.map(tc => ({
+          id: tc.id,
+          function: { name: tc.name, arguments: tc.arguments },
+        })),
+      } as any);
+
+      // 执行每个工具并加入结果（带超时）
+      for (const tc of toolCalls) {
+        let args: Record<string, any> = {};
+        try { args = JSON.parse(tc.arguments || '{}'); } catch { args = {}; }
+
+        let result: string;
+        try {
+          result = await Promise.race([
+            executeTaxTool(tc.name, args),
+            new Promise<string>((resolve) =>
+              setTimeout(() => resolve(`工具 ${tc.name} 执行超时（${TOOL_TIMEOUT_MS / 1000}秒），请重试。`), TOOL_TIMEOUT_MS)
+            ),
+          ]);
+        } catch (err) {
+          result = `工具执行失败：${err instanceof Error ? err.message : String(err)}`;
+        }
+
+        console.log(`[llm] tool ${tc.name} result (first 200 chars): ${result.slice(0, 200)}`);
+        currentMessages.push({
+          role: 'tool',
+          content: result,
+          tool_call_id: tc.id,
+        });
+      }
+
+      continue; // 下一轮循环
+    }
+
+    // 没有工具调用 → 返回文本
+    break;
+  }
+
+  // 如果循环结束仍无内容 → 强制要求模型生成文本回复
+  if (!fullContent && round >= maxRounds) {
+    console.warn('[llm] max rounds reached with no text content, forcing final answer');
+    currentMessages.push({ role: 'user', content: '请基于以上工具返回的信息，用中文简洁回答用户最初的问题。' });
+    try {
+      const finalAnswer = await askModelWithMessages(runtimeModel, currentMessages, temperature);
+      fullContent = finalAnswer;
+      sender.send('llm:stream-chunk', { streamId, content: finalAnswer });
+    } catch (err) {
+      fullContent = `抱歉，处理超时。请尝试简化问题或分步提问。`;
+      sender.send('llm:stream-chunk', { streamId, content: fullContent });
+    }
+  }
+
+  sender.send('llm:stream-end', { streamId });
+  return fullContent;
+}
+
 export function registerLlmIpc(ipcMain: IpcMain) {
   // ── 非流式（保留兼容 + 函数调用 + 缓存）──
   ipcMain.handle('llm:ask', async (_event, params: AskModelParams): Promise<AskModelResult> => {
@@ -67,10 +265,17 @@ export function registerLlmIpc(ipcMain: IpcMain) {
 
     setTaxToolContext(buildTaxContext(params));
 
+    // 设置数据快照路径（供 Financial Data Query 工具使用）
+    // 注意：始终设置，避免切换客户时残留旧客户的数据路径
+    const snapshotPath = params.context?.dataSnapshotPath
+        || params.context?.report?.data_snapshot_path
+        || '';
+    setDataSnapshotPath(snapshotPath);
+
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
     const modelCap = getModelCapability(runtimeModel.id);
 
-    // 检查图片支持
+    // 检查图片支持（非流式）
     if (params.images?.length) {
       if (!modelCap.vision) {
         return { answer: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到支持视觉的模型。`, modelId: runtimeModel.id, model: runtimeModel.model };
@@ -201,83 +406,27 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         ? [{ type: 'text', text: streamUserPrompt + imageHint }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
         : streamUserPrompt;
 
+      // 流式模式下只提供最必要的工具，避免 LLM 过度调用工具导致卡顿
+      // 数据已在上下文中（buildDataContext），工具仅作后备
+      const hasClient = Boolean(params.context?.clientName);
+      const STREAM_ESSENTIAL_TOOLS = ['search_file_content', 'web_search'];
+      let tools = TAX_TOOL_DEFINITIONS.filter((t) => STREAM_ESSENTIAL_TOOLS.includes(t.function.name));
+      // 有客户上下文且存在数据快照时，才加入 query_financial_data（用于聚合计算）
+      if (hasClient && params.context?.dataSnapshotPath) {
+        tools = tools.concat(TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'query_financial_data'));
+      }
+
       const messages: ChatMessage[] = [
         { role: 'system', content: buildSystemPrompt(params, auditCtx, modelCap.vision) },
         ...buildHistoryMessages(params),
         { role: 'user', content: streamUserContent }
       ];
 
-      const response = await fetchWithRetry(
-        `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${runtimeModel.apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: runtimeModel.model,
-            temperature,
-            messages,
-            stream: true
-          })
-        }
+      // ── 流式 + 工具调用循环 ──
+      const answer = await streamWithToolCallLoop(
+        runtimeModel, messages, tools, sender, streamId, temperature
       );
-
-      if (!response.ok || !response.body) {
-        const errorText = await response.text().catch(() => '');
-        console.error(`[llm] HTTP ${response.status} | model=${runtimeModel.model} images=${params.images?.length ?? 0} | ${errorText}`);
-        sender.send('llm:stream-error', { streamId, error: `HTTP ${response.status}: ${errorText}` });
-        return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
-      }
-
-      sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model, imageCount: params.images?.length ?? 0 });
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let fullContent = '';
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? ''; // 保留未完成行
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || !trimmed.startsWith('data:')) continue;
-            const data = trimmed.slice(5).trim();
-            if (data === '[DONE]') {
-              sender.send('llm:stream-end', { streamId });
-              return { answer: fullContent, modelId: runtimeModel.id, model: runtimeModel.model };
-            }
-
-            try {
-              const parsed = JSON.parse(data) as ChatResponse;
-              const delta = parsed.choices?.[0]?.delta?.content;
-              if (delta) {
-                fullContent += delta;
-                sender.send('llm:stream-chunk', { streamId, content: delta });
-              }
-            } catch {
-              // 非 JSON 行（如注释），跳过
-            }
-          }
-        }
-      } finally {
-        reader.releaseLock();
-      }
-
-      // 流正常结束但未收到 [DONE]
-      if (!fullContent) {
-        console.error(`[llm] stream finished with empty content | model=${runtimeModel.model} images=${params.images?.length ?? 0}`);
-      }
-      sender.send('llm:stream-end', { streamId });
-      return { answer: fullContent, modelId: runtimeModel.id, model: runtimeModel.model };
+      return { answer, modelId: runtimeModel.id, model: runtimeModel.model };
 
     } catch (error: any) {
       console.error(`[llm] stream error | model=${params.modelId}`, error);
@@ -426,10 +575,10 @@ async function askWithFunctionCalling(
   params: AskModelParams
 ): Promise<string> {
   const hasClientContext = Boolean(params.context?.clientName);
-  // 始终提供 web_search 基础工具，客户模式下提供全部财税工具
-  const tools = hasClientContext
+  // 始终提供 web_search 基础工具 + search_file_content 全文搜索
+  let tools = hasClientContext
     ? TAX_TOOL_DEFINITIONS
-    : TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'web_search');
+    : TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'web_search' || t.function.name === 'search_file_content');
   const temperature = hasClientContext ? 0.1 : 0.3;
 
   let currentMessages = [...messages];
@@ -449,8 +598,11 @@ async function askWithFunctionCalling(
         body: (() => {
           const cap = getModelCapability(runtimeModel.id);
           const b: any = { model: runtimeModel.model, temperature, messages: currentMessages };
-          if (tools) b.tools = tools;
-          if (cap.structuredOutput) b.response_format = { type: 'json_object' };
+          if (tools && tools.length > 0) {
+            b.tools = tools;
+          } else if (cap.structuredOutput) {
+            b.response_format = { type: 'json_object' };
+          }
           return JSON.stringify(b);
         })()
       }
@@ -565,17 +717,25 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
     `- 客户名称：${ctx?.clientName ?? ''}`,
     ctx?.period ? `- 检查期间：${ctx.period}` : '',
     '',
-    '## 回答原则',
-    '1. **基于证据**：涉及凭证检查、风险、复核时，必须以本地规则引擎报告为事实基础，不得自行编造凭证号、科目、金额或审计结论。',
-    '2. **区分确定性**：明确区分"基于凭证数据可以判断"和"需要外部资料核实"两类结论。不确定的地方必须标注。',
-    '3. **引用法规**：涉及税法时引用具体文号（如财税〔2016〕36号、国家税务总局公告等），并注明适用条件。',
-    '4. **实用导向**：给出可操作的处理建议（具体分录、申报表栏次、补税计算过程），而非泛泛而谈。',
-    '5. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性，不给出与客户税务身份矛盾的答案。',
-    '6. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
-    '7. **联网搜索**：你可以获取最新的互联网信息。当提示词中包含"联网搜索结果"时，请引用其中的具体信息和来源链接来回答问题。',
-    '8. **数据查询**：用户提示词中已包含「已导入财务数据摘要」（资产总计/负债/权益/科目Top15/文件清单），可直接引用其中的具体数值回答用户的数据类问题。如需查询摘要以外的详细数据（如全量科目、凭证明细），可使用 query_financial_data 工具。',
+    '## 回答原则（重要！）',
+    '1. **直接从上下文回答**：用户消息中「📁 上传文件内容」章节已包含所有上传 Excel 文件的表格数据。回答数据类问题时，**直接从这些 Markdown 表格中查找答案**，不要先调用工具。数据源已在你的对话上下文中。',
+    '2. **工具仅作后备**：只有当数据确实不在上下文中时（例如被截断的大文件、需要聚合计算），才使用工具：',
+    '   - 全文搜索未展示的数据 → `search_file_content`（仅限数据不在上下文时）',
+    '   - 科目余额表聚合/排序 → `query_financial_data`（source=balance）',
+    '   - 凭证明细 → `query_financial_data`（source=voucher）',
+    '   - 查资产/负债/权益总计 → `query_financial_data`（source=summary）',
+    '3. **引用数据来源**：回答中引用具体数据时，注明文件名和 Sheet 名。',
+    '4. **不要猜测**：不确定的地方必须明确标注，不要编造数据。',
     '',
-    auditCtx ? `## 当前检查报告\n${auditCtx}\n\n（注意：以上是引擎产出的问题清单。如需查询原始数据（如科目余额、凭证明细、文件清单），请使用 query_financial_data 工具。）` : ''
+    '## 专业要求',
+    '1. **基于证据**：涉及凭证检查、风险、复核时，以规则引擎报告为事实基础。',
+    '2. **引用法规**：涉及税法时引用具体文号（如财税〔2016〕36号、国家税务总局公告等），并注明适用条件。',
+    '3. **实用导向**：给出可操作的处理建议（具体分录、申报表栏次、补税计算过程），而非泛泛而谈。',
+    '4. **行业匹配**：考虑该企业所在行业（' + industryLabel + '）和纳税人类型（' + taxpayerLabel + '）的特殊性。',
+    '5. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
+    '6. **联网搜索**：当提示词中包含"联网搜索结果"时，引用其中的具体信息。税收政策变化等外部信息可使用 `web_search`。',
+    '',
+    auditCtx ? `## 当前引擎检查报告\n${auditCtx}\n\n（注意：以上是引擎产出的问题清单，仅包含规则检查发现的异常。如需查看完整的原始数据，请使用工具查询。）` : ''
   ].filter(Boolean).join('\n');
 
   // 追加任务专用指令
@@ -736,67 +896,189 @@ async function verifyAnswer(
 }
 
 /**
- * 从数据快照中提取关键财务指标，直接注入用户提示词。
- * 无需 Function Calling 往返——LLM 在上下文中直接看到数据。
+ * 构建上传文件内容上下文——向 LLM 提供可用数据的"目录" + 智能采样。
+ *
+ * 策略：
+ * 1. 文件清单：所有文件的 Sheet/列名/行数（紧凑索引）
+ * 2. 财务速览：预计算的资产/负债/权益总计 + Top20 科目
+ * 3. 智能采样：小文件全量展开，大文件取前N行
+ *    - 这样做是因为流式路径暂不支持 Function Calling 工具调用，
+ *    - 所以必须在上下文中提供足够的数据来回答常见问题。
  */
 function buildDataContext(params: AskModelParams): string {
   const snapshotPath = params.context?.dataSnapshotPath;
   if (!snapshotPath) return '';
 
+  let snapshot: any = null;
   try {
-    if (!existsSync(snapshotPath)) return '';
-
-    const raw = readFileSync(snapshotPath, 'utf-8');
-    const snapshot = JSON.parse(raw);
-    const summary = snapshot._summary;
-    if (!summary) return '';
-
-    const bs = summary.balance_sheet || {};
-    const lines: string[] = [];
-
-    lines.push('## 已导入财务数据摘要');
-    lines.push('');
-    lines.push('（以下数据从科目余额表按编码分类汇总，与资产负债表数据一致）');
-    lines.push('');
-
-    // 资产负债表关键指标
-    lines.push('### 资产负债表主要指标');
-    lines.push('| 项目 | 金额（元） |');
-    lines.push('|------|-----------|');
-    lines.push(`| 资产总计 | ${(bs.assets_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
-    lines.push(`| 负债合计 | ${(bs.liabilities_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
-    lines.push(`| 所有者权益合计 | ${(bs.equity_total || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
-    lines.push(`| 是否平衡 | ${bs.is_balanced ? '是 ✓' : '否 ✗（差额 ' + (bs.difference || 0).toLocaleString('zh-CN') + '）'} |`);
-
-    // Top 科目
-    const keyAccounts = summary.key_accounts || [];
-    if (keyAccounts.length > 0) {
-      lines.push('');
-      lines.push('### 余额最大的科目（Top 15）');
-      lines.push('| 编码 | 科目名称 | 期末借方 | 期末贷方 | 净值 |');
-      lines.push('|------|---------|---------|---------|------|');
-      for (const a of keyAccounts.slice(0, 15)) {
-        lines.push(`| ${a.code} | ${a.name} | ${(a.ending_debit || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} | ${(a.ending_credit || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} | ${(a.net_balance || 0).toLocaleString('zh-CN', {minimumFractionDigits: 2})} |`);
-      }
+    if (existsSync(snapshotPath)) {
+      snapshot = JSON.parse(readFileSync(snapshotPath, 'utf-8'));
     }
-
-    // 文件清单
-    const files = snapshot.files || [];
-    if (files.length > 0) {
-      lines.push('');
-      lines.push('### 已上传文件');
-      lines.push('| 文件名 | 类型 |');
-      lines.push('|--------|------|');
-      for (const f of files) {
-        const typeLabel = {voucher: '凭证', balance: '科目余额表', bank_statement: '银行流水', unknown: '其他'} as Record<string, string>;
-        lines.push(`| ${f.name} | ${typeLabel[f.type] || f.type} |`);
-      }
-    }
-
-    return lines.join('\n');
   } catch {
     return '';
   }
+
+  const fileList: Array<{ name: string; path: string; type: string }> = snapshot?.files || [];
+  if (!fileList.length) return '';
+
+  const EXCEL_EXTS = new Set(['.xlsx', '.xls', '.xlsm', '.csv']);
+  let manifest: Array<any> = snapshot?._manifest || [];
+  const summary: any = snapshot?._summary || null;
+  const rawSheets: Record<string, Record<string, string[][]>> = snapshot?.raw_sheets || {};
+
+  // 向后兼容：旧版快照没有 _manifest，从 raw_sheets 临时构建
+  if (!manifest.length && Object.keys(rawSheets).length > 0) {
+    for (const f of fileList) {
+      const name = f.name || '';
+      const ext = name.toLowerCase().split('.').pop();
+      if (!ext || !EXCEL_EXTS.has('.' + ext)) continue;
+      const sheets = rawSheets[name];
+      if (!sheets) continue;
+      const sheetList: Array<any> = [];
+      for (const [sname, rows] of Object.entries(sheets)) {
+        const header = rows[0] || [];
+        const dataRows = rows.length > 1 ? rows.length - 1 : 0;
+        sheetList.push({
+          name: sname,
+          columns: header,
+          column_count: header.length,
+          data_rows: dataRows,
+          sample_rows: rows.slice(1, 4),
+        });
+      }
+      manifest.push({
+        name,
+        path: f.path || '',
+        type: f.type || 'unknown',
+        purpose: '',
+        sheets: sheetList,
+      });
+    }
+  }
+
+  const MAX_TOTAL_ROWS = 2000;
+  const SMALL_SHEET_THRESHOLD = 100;  // 小于此值的sheet全量展示
+  const LARGE_SHEET_SAMPLE = 30;       // 大sheet取前N行
+
+  let totalRows = 0;
+  const lines: string[] = [];
+
+  // ═══════════════════════════════════════════
+  // 第1部分：财务数据速览（如果有余额表）
+  // ═══════════════════════════════════════════
+  if (summary && summary.account_count) {
+    lines.push('## 📈 财务数据速览');
+    lines.push('');
+    lines.push('| 指标 | 金额（元） |');
+    lines.push('|------|-----------|');
+    if (summary.total_assets !== undefined) lines.push(`| 资产总计 | ${summary.total_assets.toLocaleString('zh-CN')} |`);
+    if (summary.total_liabilities !== undefined) lines.push(`| 负债总计 | ${summary.total_liabilities.toLocaleString('zh-CN')} |`);
+    if (summary.total_equity !== undefined) lines.push(`| 权益总计 | ${summary.total_equity.toLocaleString('zh-CN')} |`);
+    if (summary.total_revenue !== undefined && summary.total_revenue !== 0) lines.push(`| 本期收入 | ${summary.total_revenue.toLocaleString('zh-CN')} |`);
+    if (summary.total_cost !== undefined && summary.total_cost !== 0) lines.push(`| 本期成本 | ${summary.total_cost.toLocaleString('zh-CN')} |`);
+    lines.push(`| 科目总数 | ${summary.account_count} |`);
+    lines.push('');
+
+    const top10 = (summary.top20_accounts || []).slice(0, 10);
+    if (top10.length > 0) {
+      lines.push('**期末余额最大的 10 个科目：**');
+      lines.push('');
+      lines.push('| 编码 | 科目名称 | 期末余额 |');
+      lines.push('|------|---------|---------|');
+      for (const a of top10) {
+        const bal = a.ending_balance || 0;
+        lines.push(`| ${a.code || ''} | ${(a.name || '').replace(/\|/g, '\\|')} | ${bal.toLocaleString('zh-CN')} |`);
+      }
+      lines.push('');
+    }
+  }
+
+  // ═══════════════════════════════════════════
+  // 第2部分：逐个文件展开数据（智能采样）
+  // ═══════════════════════════════════════════
+  lines.push('## 📁 上传文件内容');
+  lines.push('');
+
+  let fileIndex = 0;
+  for (const entry of manifest) {
+    const name = entry.name || '';
+    const ext = name.toLowerCase().split('.').pop();
+    if (!ext || !EXCEL_EXTS.has('.' + ext)) continue;
+
+    if (totalRows >= MAX_TOTAL_ROWS) {
+      lines.push(`> ⚠ 上下文已达上限（${MAX_TOTAL_ROWS} 行），其余文件未展开。可针对具体文件使用工具查询。`);
+      break;
+    }
+
+    const purpose = entry.purpose || '';
+    const sheets = entry.sheets || [];
+    fileIndex++;
+
+    lines.push(`### ${fileIndex}. ${purpose ? `📊 ${purpose}：` : '📄'}${name}`);
+    lines.push('');
+
+    // 获取该文件的原始数据
+    const fileRawSheets = rawSheets[name] || {};
+
+    for (const sheet of sheets) {
+      if (totalRows >= MAX_TOTAL_ROWS) break;
+
+      const sheetName = sheet.name || '';
+      const dataRows = sheet.data_rows || 0;
+      const colHeaders: string[] = sheet.columns || [];
+
+      if (!dataRows) {
+        lines.push(`- **${sheetName}**：空表`);
+        lines.push('');
+        continue;
+      }
+
+      // 决定采样策略
+      const rawRows = fileRawSheets[sheetName];
+      const isSmall = dataRows <= SMALL_SHEET_THRESHOLD;
+      const sampleCount = isSmall ? dataRows : Math.min(LARGE_SHEET_SAMPLE, dataRows);
+
+      lines.push(`**${sheetName}** — ${dataRows} 行 × ${colHeaders.length} 列${isSmall ? '' : `（展示前 ${sampleCount} 行，剩余 ${dataRows - sampleCount} 行可使用工具查询）`}`);
+      lines.push('');
+
+      // Markdown 表格
+      lines.push('| ' + colHeaders.map((c, i) => c || `列${i + 1}`).join(' | ') + ' |');
+      lines.push('|' + colHeaders.map(() => '------').join('|') + '|');
+
+      if (rawRows && rawRows.length > 1) {
+        const dataOnly = rawRows.slice(1);
+        const display = dataOnly.slice(0, sampleCount);
+        for (const row of display) {
+          const cells = row.map(c => (c ?? '').replace(/\|/g, '\\|').slice(0, 200));
+          while (cells.length < colHeaders.length) cells.push('');
+          lines.push('| ' + cells.slice(0, colHeaders.length).join(' | ') + ' |');
+        }
+        totalRows += display.length;
+      }
+
+      lines.push('');
+
+      if (!isSmall && dataRows > sampleCount) {
+        lines.push(`> 还有 ${dataRows - sampleCount} 行未展示。如需查看，可使用 \`search_file_content\` 工具搜索。`);
+        lines.push('');
+      }
+    }
+  }
+
+  lines.push('---');
+  const excelCount = fileList.filter(f => EXCEL_EXTS.has('.' + (f.name || '').toLowerCase().split('.').pop())).length;
+  lines.push(`> 💡 共 ${excelCount} 个文件、${totalRows.toLocaleString()} 行数据已展开。`);
+  lines.push('> 如需搜索未展示的数据，可使用 **`search_file_content`**（全文搜索）或 **`query_financial_data`**（结构化聚合查询）。');
+  lines.push('');
+
+  return lines.join('\n');
+}
+
+/** 格式化数字：千分位 + 2 位小数，空值返回 0 */
+function fmtNum(val: any): string {
+  const n = Number(val);
+  if (isNaN(n)) return '0.00';
+  return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 function buildUserPrompt(params: AskModelParams, auditCtx?: string): string {

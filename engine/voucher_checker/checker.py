@@ -221,12 +221,263 @@ def run_combined_checks(
     )
 
 
+def _read_excel_sheets(file_path: str) -> dict[str, list[list[str]]]:
+    """读取 Excel/CSV 文件的所有 Sheet，返回 {sheet_name: [[cell_str, ...], ...]}。
+
+    用 pandas 读，兼容 .xls / .xlsx / .xlsm / .csv。
+    每个单元格截断到 500 字符，空行跳过。
+    """
+    import pandas as pd
+    import sys
+    from pathlib import Path
+
+    path = Path(file_path)
+    suffix = path.suffix.lower()
+    sheets: dict[str, list[list[str]]] = {}
+
+    if not path.exists():
+        return sheets
+
+    try:
+        if suffix == ".csv":
+            df = pd.read_csv(path, encoding="utf-8-sig", dtype=str).dropna(how="all")
+            cols = [str(c) for c in df.columns]
+            rows = [[_safe_cell(v) for v in row] for _, row in df.iterrows()]
+            sheets["Sheet1"] = [cols] + rows
+            return sheets
+
+        # 不指定 engine，让 pandas 自动选择（xlrd / openpyxl / calamine）
+        xls = pd.ExcelFile(path)
+        for sheet_name in xls.sheet_names:
+            df = pd.read_excel(xls, sheet_name=sheet_name, dtype=str).dropna(how="all")
+            if df.empty:
+                continue
+            cols = [str(c) for c in df.columns]
+            rows = [[_safe_cell(v) for v in row] for _, row in df.iterrows()]
+            sheets[sheet_name] = [cols] + rows
+    except Exception as exc:
+        print(f"[engine] _read_excel_sheets failed for {path.name}: {exc}", file=sys.stderr)
+
+    return sheets
+
+
+def _safe_cell(value: Any) -> str:
+    """安全转字符串，截断长文本，去除换行"""
+    if value is None:
+        return ""
+    s = str(value).replace("\n", " ").replace("\r", "")
+    if s.lower() == "nan":
+        return ""
+    return s[:500] if len(s) > 500 else s
+
+
+def _infer_file_purpose(filename: str) -> str:
+    """根据文件名推断文件用途标签"""
+    lower = filename.lower()
+    if "资产" in lower and "负债" in lower:
+        return "资产负债表"
+    if "利润" in lower:
+        return "利润表"
+    if "现金流" in lower or "现金" in lower:
+        return "现金流量表"
+    if "余额" in lower:
+        return "科目余额表"
+    if "凭证" in lower:
+        return "记账凭证"
+    if "明细" in lower:
+        return "明细账"
+    if "银行" in lower or "流水" in lower:
+        return "银行流水"
+    if "应收" in lower:
+        return "应收账款表"
+    if "应付" in lower:
+        return "应付账款表"
+    if "存货" in lower or "库存" in lower:
+        return "存货/库存表"
+    if "固定资产" in lower:
+        return "固定资产表"
+    if "工资" in lower or "薪酬" in lower:
+        return "工资薪酬表"
+    if "税金" in lower or "税务" in lower:
+        return "税金表"
+    if "费用" in lower:
+        return "费用明细表"
+    return "数据文件"
+
+
+def _build_file_manifest(
+    files: list[dict[str, Any]],
+    raw_sheets: dict[str, dict[str, list[list[str]]]],
+) -> list[dict[str, Any]]:
+    """构建文件清单索引——让 LLM 快速了解有哪些数据、每个文件的 Sheet/列/行数。
+
+    返回紧凑的清单，不包含实际数据行。
+    """
+    manifest: list[dict[str, Any]] = []
+    for f in files:
+        name = f.get("name", "")
+        entry: dict[str, Any] = {
+            "name": name,
+            "path": f.get("path", ""),
+            "type": f.get("type", "unknown"),
+            "purpose": _infer_file_purpose(name),
+            "sheets": [],
+        }
+        sheets = raw_sheets.get(name, {})
+        for sheet_name, rows in sheets.items():
+            header = rows[0] if rows else []
+            data_rows = len(rows) - 1 if rows else 0  # 减去表头行
+            # 前5行样本（不含表头）
+            sample = rows[1:6] if len(rows) > 1 else []
+            entry["sheets"].append({
+                "name": sheet_name,
+                "columns": header,
+                "column_count": len(header),
+                "data_rows": data_rows,
+                "sample_rows": sample,
+            })
+        manifest.append(entry)
+    return manifest
+
+
+def _compute_summary(
+    balance_accounts: list[BalanceAccount],
+) -> dict[str, Any]:
+    """预计算财务指标汇总：资产/负债/权益总计 + Top20 科目"""
+    accounts_data: list[dict[str, Any]] = []
+    for acc in balance_accounts:
+        code = (acc.account_code or "").strip()
+        accounts_data.append({
+            "code": code,
+            "name": (acc.account_name or "").strip(),
+            "ending_debit": acc.ending_debit or 0,
+            "ending_credit": acc.ending_credit or 0,
+            "period_debit": acc.period_debit or 0,
+            "period_credit": acc.period_credit or 0,
+        })
+
+    # 按科目编码前缀分类汇总
+    def _sum_by_prefix(prefix: str, field: str) -> float:
+        return sum(a[field] for a in accounts_data if a["code"].startswith(prefix))  # type: ignore[arg-type]
+
+    total_assets = _sum_by_prefix("1", "ending_debit") - _sum_by_prefix("1", "ending_credit")
+    total_liabilities = _sum_by_prefix("2", "ending_credit") - _sum_by_prefix("2", "ending_debit")
+    total_equity = _sum_by_prefix("4", "ending_credit") - _sum_by_prefix("4", "ending_debit")
+    # 成本类（5开头）期末一般结转为0
+    total_cost = _sum_by_prefix("5", "period_debit") - _sum_by_prefix("5", "period_credit")
+    total_revenue = _sum_by_prefix("6", "period_debit") - _sum_by_prefix("6", "period_credit")
+
+    # Top 20 科目（按期末余额绝对值排序）
+    for a in accounts_data:
+        a["ending_balance"] = a["ending_debit"] - a["ending_credit"]
+        a["abs_balance"] = abs(a["ending_balance"])
+    top20 = sorted(accounts_data, key=lambda a: a["abs_balance"], reverse=True)[:20]
+    for a in top20:
+        del a["abs_balance"]
+
+    return {
+        "total_assets": round(total_assets, 2),
+        "total_liabilities": round(total_liabilities, 2),
+        "total_equity": round(total_equity, 2),
+        "total_cost": round(total_cost, 2),
+        "total_revenue": round(total_revenue, 2),
+        "account_count": len(accounts_data),
+        "top20_accounts": top20,
+    }
+
+
+def _search_raw_sheets(
+    raw_sheets: dict[str, dict[str, list[list[str]]]],
+    search: str = "",
+    filter_file: str = "",
+    top_n: int = 50,
+) -> dict[str, Any]:
+    """在所有原始 Sheet 中全文搜索关键词。
+
+    返回匹配的文件/Sheet/行，按匹配度排序。
+    支持：模糊匹配、按文件名过滤。
+    """
+    results: list[dict[str, Any]] = []
+    search_lower = search.lower() if search else ""
+
+    for filename, sheets in raw_sheets.items():
+        if filter_file and filter_file.lower() not in filename.lower():
+            continue
+        for sheet_name, rows in sheets.items():
+            if not rows:
+                continue
+            header = rows[0]
+            data_rows = rows[1:] if len(rows) > 1 else []
+
+            if not search_lower:
+                # 无搜索词时返回该 Sheet 的前 top_n 行（含表头）
+                # 注意：每 Sheet 只取前 top_n，且总结果不超过 top_n * 5
+                for i, row in enumerate(data_rows[:top_n]):
+                    results.append({
+                        "file": filename,
+                        "sheet": sheet_name,
+                        "row_index": i + 2,  # Excel 行号（1-based + 表头）
+                        "data": dict(zip(header, row)),
+                    })
+                    if len(results) >= top_n * 5:
+                        break
+                if len(results) >= top_n * 5:
+                    break
+                continue
+
+            # 有搜索词：逐行匹配
+            for i, row in enumerate(data_rows):
+                row_text = " ".join(str(c).lower() for c in row)
+                if search_lower in row_text:
+                    results.append({
+                        "file": filename,
+                        "sheet": sheet_name,
+                        "row_index": i + 2,
+                        "data": dict(zip(header, row)),
+                        "_match_score": _calc_match_score(search_lower, row_text),
+                    })
+                    if len(results) >= top_n * 5:  # 内部上限，避免结果爆炸
+                        break
+            if len(results) >= top_n * 5:
+                break
+        if len(results) >= top_n * 5:
+            break
+
+    # 按匹配分数排序（精确匹配优先）
+    if search_lower and results:
+        results.sort(key=lambda r: r.get("_match_score", 0), reverse=True)
+        for r in results:
+            r.pop("_match_score", None)  # 清理内部字段
+
+    displayed = results[:top_n]
+    return {
+        "search": search,
+        "total_matches": len(results),
+        "returned": len(displayed),
+        "rows": displayed,
+    }
+
+
+def _calc_match_score(search_term: str, row_text: str) -> int:
+    """计算匹配分数：完全匹配 > 词首匹配 > 包含匹配"""
+    score = 0
+    # 每个词独立加分
+    for term in search_term.split():
+        if term in row_text:
+            score += 1
+            # 完全匹配整个单元格
+            if f" {term} " in f" {row_text} ":
+                score += 2
+    return score
+
+
 def save_data_snapshot(
     lines: list[VoucherLine],
     balance_accounts: list[BalanceAccount] | None,
     output_path: str,
     source_files: list[str],
     file_types: dict[str, str] | None = None,
+    all_files: list[dict[str, Any]] | None = None,
 ) -> str:
     """保存导入数据快照为 JSON，供 LLM Function Calling 动态查询。
 
@@ -241,10 +492,20 @@ def save_data_snapshot(
         "voucher_lines": [],
     }
 
-    # 文件清单
+    # 文件清单（合并 source_files + all_files，去重）
     types = file_types or {}
-    for fp in source_files:
+    seen_names: set[str] = set()
+    all_paths_for_list: list[str] = list(source_files)
+    if all_files:
+        for finfo in all_files:
+            fp = finfo.get("path") or finfo.get("name") or ""
+            if fp and fp not in all_paths_for_list:
+                all_paths_for_list.append(fp)
+    for fp in all_paths_for_list:
         name = Path(fp).name
+        if name in seen_names:
+            continue
+        seen_names.add(name)
         snapshot["files"].append({
             "name": name,
             "path": fp,
@@ -277,65 +538,23 @@ def save_data_snapshot(
             "summary": (line.summary or "").strip()[:200],
         })
 
-    # ── 预计算关键财务指标（供 LLM 直接查询，无需遍历明细）──
-    summary: dict[str, Any] = {
-        "balance_sheet": {},
-        "key_accounts": [],
-        "top_debit_accounts": [],
-        "top_credit_accounts": [],
-    }
+    # ── 原始 Sheet 数据（Python 直接读 Excel，LLM 可看到完整文件内容）──
+    raw_sheets: dict[str, dict[str, list[list[str]]]] = {}
+    for fp in all_paths_for_list:
+        if Path(fp).suffix.lower() in {".xlsx", ".xls", ".xlsm", ".csv"}:
+            name = Path(fp).name
+            sheets = _read_excel_sheets(fp)
+            if sheets:
+                raw_sheets[name] = sheets
+    if raw_sheets:
+        snapshot["raw_sheets"] = raw_sheets
 
+    # ── 文件清单/索引（供 LLM 快速了解有哪些数据可用）──
+    snapshot["_manifest"] = _build_file_manifest(snapshot["files"], raw_sheets)
+
+    # ── 预计算汇总（资产/负债/权益总计 + Top20 科目）──
     if balance_accounts:
-        # 按编码第1位分类汇总
-        total_assets = 0.0
-        total_liabilities = 0.0
-        total_equity = 0.0
-        account_list: list[dict[str, Any]] = []
-
-        for acc in balance_accounts:
-            code = (acc.account_code or "").strip()
-            name = (acc.account_name or "").strip()
-            if not code or len(code) < 1:
-                continue
-            prefix = code[0]
-            ending_debit = acc.ending_debit or 0
-            ending_credit = acc.ending_credit or 0
-
-            if prefix == "1":
-                total_assets += ending_debit - ending_credit
-            elif prefix == "2":
-                total_liabilities += ending_credit - ending_debit
-            elif prefix == "4":
-                total_equity += ending_credit - ending_debit
-
-            # 构建科目摘要（仅1级科目）
-            if len(code) == 4:
-                net = ending_debit - ending_credit if prefix == "1" else ending_credit - ending_debit
-                account_list.append({
-                    "code": code,
-                    "name": name,
-                    "ending_debit": ending_debit,
-                    "ending_credit": ending_credit,
-                    "net_balance": round(net, 2),
-                })
-
-        summary["balance_sheet"] = {
-            "assets_total": round(total_assets, 2),
-            "liabilities_total": round(total_liabilities, 2),
-            "equity_total": round(total_equity, 2),
-            "is_balanced": abs(total_assets - (total_liabilities + total_equity)) < 0.01,
-            "difference": round(total_assets - (total_liabilities + total_equity), 2),
-        }
-
-        # 前10大科目（按净值绝对值）
-        sorted_accounts = sorted(account_list, key=lambda a: abs(a["net_balance"]), reverse=True)
-        summary["key_accounts"] = sorted_accounts[:20]
-
-        # 借方/贷方Top10
-        summary["top_debit_accounts"] = sorted(account_list, key=lambda a: a["ending_debit"], reverse=True)[:10]
-        summary["top_credit_accounts"] = sorted(account_list, key=lambda a: a["ending_credit"], reverse=True)[:10]
-
-    snapshot["_summary"] = summary
+        snapshot["_summary"] = _compute_summary(balance_accounts)
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
@@ -397,6 +616,18 @@ def query_data_snapshot(
         # 预计算汇总——直接返回，无需遍历
         summary = data.get("_summary", {})
         return summary if summary else {"error": "快照中无预计算汇总数据"}
+    elif source == "manifest":
+        # 文件清单索引——让 LLM 了解有哪些数据可用
+        manifest = data.get("_manifest", [])
+        return {"total": len(manifest), "files": manifest}
+    elif source == "raw":
+        # 搜索原始 Sheet 数据——全文本搜索所有 Excel 文件内容
+        return _search_raw_sheets(
+            data.get("raw_sheets", {}),
+            search=search,
+            filter_file=filter_code_prefix or "",  # 复用 filter_code_prefix 作为文件名过滤
+            top_n=top_n,
+        )
     elif source == "balance":
         rows: list[dict[str, Any]] = data.get("balance_accounts", [])
     elif source == "voucher":
@@ -404,7 +635,7 @@ def query_data_snapshot(
     elif source == "files":
         return {"total": len(data.get("files", [])), "files": data.get("files", [])}
     else:
-        return {"error": f"未知数据源：{source}，可选 balance/voucher/files"}
+        return {"error": f"未知数据源：{source}，可选 manifest/raw/balance/voucher/files/summary"}
 
     # 过滤
     if filter_code_prefix:

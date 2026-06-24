@@ -362,6 +362,32 @@ export function WorkspaceSidebar({
         : `已选择分析目录：${source.basePath}，但没有识别到 .xls/.xlsx/.csv 文件。请重新选择月份文件夹或直接选择文件。`,
       files: source.files
     });
+
+    // ★ 调用导入预览生成数据快照（与 InputBar.tsx 的 selectAnalysisSource 保持一致）
+    if (source.files.length) {
+      try {
+        const snapshotPath = `${source.basePath}/imported_data.json`;
+        const preview = await window.voucherAI.previewImport({ files: source.files, dataSnapshotPath: snapshotPath });
+        addMessage({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `导入预检${preview.ok ? '通过' : '发现问题'}。凭证分录 ${preview.voucher_line_count} 行，科目余额表 ${preview.balance_account_count} 个科目。${preview.warnings.length ? '提示：' + preview.warnings.join('；') : ''}`
+        });
+        if (!preview.ok && preview.import_errors.length) {
+          addMessage({
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            content: `⚠ 导入错误：${preview.import_errors.slice(0, 5).map((e: any) => e.message).join('；')}`
+          });
+        }
+      } catch (error) {
+        addMessage({
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `导入预检失败：${error instanceof Error ? error.message : String(error)}`
+        });
+      }
+    }
   }
 
   function removeClient(client: { id: string; name: string }) {

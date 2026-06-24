@@ -69,7 +69,7 @@ const voucherAI = {
   runCheck(params: RunCheckParams): Promise<CheckReport> {
     return ipcRenderer.invoke('engine:run-check', params);
   },
-  previewImport(params: { files: FileInfo[] }): Promise<ImportPreviewResult> {
+  previewImport(params: { files: FileInfo[]; dataSnapshotPath?: string }): Promise<ImportPreviewResult> {
     return ipcRenderer.invoke('engine:preview-import', params);
   },
   cancelCheck(taskId: string): Promise<{ ok: true }> {

@@ -363,6 +363,7 @@ def run_check_combined(task_id: str, params: dict[str, Any]) -> dict[str, Any]:
                 output_path=data_snapshot_path,
                 source_files=source_files,
                 file_types=file_types,
+                all_files=files,
             )
         except Exception:
             pass  # 快照保存失败不影响主检查流程
@@ -468,6 +469,7 @@ def preview_import(params: dict[str, Any]) -> dict[str, Any]:
                 output_path=data_snapshot_path,
                 source_files=source_files,
                 file_types=file_types,
+                all_files=files,
             )
             result["data_snapshot_path"] = data_snapshot_path
         except Exception:

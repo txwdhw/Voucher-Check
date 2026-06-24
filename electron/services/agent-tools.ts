@@ -832,8 +832,24 @@ export const TAX_TOOL_DEFINITIONS = [
   {
     type: 'function' as const,
     function: {
+      name: 'search_file_content',
+      description: '【首选工具】在用户上传的所有Excel/CSV文件中全文搜索关键词。当你需要查找某个科目、凭证号、金额、摘要、公司名称等任何信息时，优先使用此工具。它会返回匹配的行及所属文件/Sheet名称。适用于：查找特定科目余额、某个凭证的分录、某笔金额出现在哪些文件、某公司某月的明细等。',
+      parameters: {
+        type: 'object',
+        properties: {
+          keyword: { type: 'string', description: '搜索关键词，如科目名称"库存现金"、凭证号"记-001"、公司名"甲公司"、摘要关键词"采购"等。支持部分匹配。留空则返回文件清单。' },
+          file_filter: { type: 'string', description: '按文件名过滤，如"资产负债表"只搜资产负债表。留空则搜所有文件。' },
+          top_n: { type: 'integer', description: '返回结果数上限，默认20，最大100。' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'query_financial_data',
-      description: '通用财务数据查询工具。从已导入的科目余额表、凭证、文件清单中按条件查询数据。支持按科目名/编码搜索、按编码前缀过滤、汇总求和、排序取TopN等。当用户询问上传文件的具体数据（如资产总计、某科目余额、某凭证详情、文件清单等）时使用。',
+      description: '查询已导入的结构化财务数据：科目余额表（balance）、凭证明细（voucher）、文件清单（files）、预计算汇总（summary-含资产/负债/权益总计+Top20科目）。支持按科目编码前缀过滤、模糊搜索、求和、排序等聚合操作。适用于聚合计算类查询，如"应收账款期末余额合计"、"所有资产类科目明细"、"本月发生额最大的10个科目"。注意：如需全文搜索原始文件内容，请使用 search_file_content。',
       parameters: {
         type: 'object',
         properties: {
@@ -906,6 +922,8 @@ export async function executeTaxTool(
       return searchWebByQuery(args.query ?? '');
     case 'query_financial_data':
       return queryFinancialData(args);
+    case 'search_file_content':
+      return searchFileContent(args.keyword ?? '', args.file_filter ?? '', args.top_n ?? 20);
     case 'create_exemption':
       return createExemptionRequest(args.finding_id, args.reason, args.operator);
     default:
@@ -1112,4 +1130,78 @@ async function callDataQuery(params: Record<string, any>): Promise<Record<string
     return { error: '数据查询接口未注册' };
   }
   return _dataQueryFn(params);
+}
+
+// ── 全文搜索上传文件内容 ──
+
+async function searchFileContent(keyword: string, fileFilter: string, topN: number): Promise<string> {
+  if (!_dataSnapshotPath) {
+    return '尚未选择分析文件夹，无法搜索文件内容。请先在客户卡片中选择包含财务数据的月份文件夹。';
+  }
+
+  try {
+    const params = {
+      snapshotPath: _dataSnapshotPath,
+      source: 'raw',
+      search: keyword || '',
+      filter_code_prefix: fileFilter || '',
+      aggregate: 'list',
+      aggregate_field: '',
+      top_n: Math.min(topN || 20, 100),
+      order_by: '',
+      order_dir: 'desc',
+    };
+
+    const result = await callDataQuery(params);
+
+    if (result.error) {
+      return `搜索失败：${result.error}`;
+    }
+
+    const rows = result.rows || [];
+    const total = result.total_matches || result.total || 0;
+
+    if (!rows.length) {
+      if (!keyword) {
+        // 无关键词→返回文件清单
+        return '未找到上传文件。请先选择包含Excel/CSV文件的月份文件夹。';
+      }
+      return `在已上传的文件中未找到与"${keyword}"匹配的内容。请检查关键词拼写，或尝试更宽泛的搜索词。`;
+    }
+
+    // 格式化输出：按文件分组
+    const byFile: Record<string, Array<{ sheet: string; row: number; data: Record<string, string> }>> = {};
+    for (const row of rows) {
+      const file = row.file || '未知文件';
+      if (!byFile[file]) byFile[file] = [];
+      byFile[file].push({
+        sheet: row.sheet || '',
+        row: row.row_index || 0,
+        data: row.data || {},
+      });
+    }
+
+    const lines: string[] = [];
+    lines.push(`搜索"${keyword || '(全部文件)'}" — 共 ${total} 条匹配（显示前 ${rows.length} 条）：`);
+    lines.push('');
+
+    for (const [file, matches] of Object.entries(byFile)) {
+      lines.push(`### 📄 ${file}（${matches.length} 条）`);
+      for (const m of matches.slice(0, 10)) {
+        const cols = Object.entries(m.data)
+          .filter(([, v]) => v !== '' && v !== '0' && v !== '0.00')
+          .map(([k, v]) => `${k}=${v}`)
+          .join(', ');
+        lines.push(`- [${m.sheet}] 第${m.row}行：${cols || '(空行)'}`);
+      }
+      if (matches.length > 10) {
+        lines.push(`  ...还有 ${matches.length - 10} 条匹配未显示`);
+      }
+      lines.push('');
+    }
+
+    return lines.join('\n');
+  } catch (err) {
+    return `文件搜索失败：${err instanceof Error ? err.message : String(err)}`;
+  }
 }

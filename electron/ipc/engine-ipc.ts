@@ -10,7 +10,7 @@ export function registerEngineIpc(ipcMain: IpcMain, engineManager: EngineManager
     return report;
   });
 
-  ipcMain.handle('engine:preview-import', async (_event, params: Pick<RunCheckParams, 'files'>) => {
+  ipcMain.handle('engine:preview-import', async (_event, params: Pick<RunCheckParams, 'files' | 'dataSnapshotPath'>) => {
     return engineManager.previewImport(params);
   });
 
