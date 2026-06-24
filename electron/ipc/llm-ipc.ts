@@ -62,15 +62,6 @@ function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
 // ── 流式 + 工具调用循环 ──
 
-// ── 流式 + 工具调用循环 ──
-
-/** 过滤 DeepSeek <think> 标签（思考过程不展示给用户） */
-function filterThinkingContent(text: string): string {
-  return text
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/```thinking[\s\S]*?```/gi, '');
-}
-
 async function streamWithToolCallLoop(
   runtimeModel: RuntimeModelConfig,
   messages: ChatMessage[],
@@ -83,7 +74,6 @@ async function streamWithToolCallLoop(
   let fullContent = '';
   let round = 0;
   const maxRounds = 2;
-  const HARD_TIMEOUT_MS = 180_000;
   const TOOL_TIMEOUT_MS = 20_000;
   const startTime = Date.now();
   let streamEnded = false;
@@ -98,12 +88,6 @@ async function streamWithToolCallLoop(
 
   try {
     while (round < maxRounds) {
-      if (Date.now() - startTime > HARD_TIMEOUT_MS) {
-        console.error(`[llm] hard timeout after ${HARD_TIMEOUT_MS}ms at round ${round}`);
-        sender.send('llm:stream-chunk', { streamId, content: '\n\n[回答超时，请重试或简化问题]' });
-        break;
-      }
-
       round++;
 
       const body: any = {
@@ -150,11 +134,6 @@ async function streamWithToolCallLoop(
 
       try {
         while (true) {
-          if (Date.now() - startTime > HARD_TIMEOUT_MS) {
-            reader.cancel();
-            break;
-          }
-
           const { done, value } = await reader.read();
           if (done) break;
 
@@ -173,14 +152,11 @@ async function streamWithToolCallLoop(
               const delta = parsed.choices?.[0]?.delta;
               if (!delta) continue;
 
-              // 文本 chunk → 过滤 think 标签后转发
+              // 文本 chunk → 直接转发（think 标签由前端 MessageList 处理折叠）
               if (delta.content) {
-                const filtered = filterThinkingContent(delta.content);
-                roundContent += delta.content; // 保留原始内容（工具调用可能需要完整上下文）
+                roundContent += delta.content;
                 fullContent += delta.content;
-                if (filtered) {
-                  sender.send('llm:stream-chunk', { streamId, content: filtered });
-                }
+                sender.send('llm:stream-chunk', { streamId, content: delta.content });
               }
 
               // 工具调用 chunk → 累积
@@ -267,8 +243,7 @@ async function streamWithToolCallLoop(
       try {
         const finalAnswer = await askModelWithMessages(runtimeModel, currentMessages, temperature);
         fullContent = finalAnswer;
-        const filtered = filterThinkingContent(finalAnswer);
-        if (filtered) sender.send('llm:stream-chunk', { streamId, content: filtered });
+        sender.send('llm:stream-chunk', { streamId, content: finalAnswer });
       } catch (err) {
         fullContent = `抱歉，处理超时。请尝试简化问题或分步提问。`;
         sender.send('llm:stream-chunk', { streamId, content: fullContent });

@@ -247,7 +247,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
               const content = fullContent || result.answer || '模型未返回内容，请重试。';
               addMessage({ id: msgId, role: 'assistant', content });
             } else {
-              const finalAnswer = stripThinkingContent(fullContent || result.answer);
+              const finalAnswer = fullContent || result.answer;
               updateMessage(msgId, finalAnswer);
               // 检查是否应转为产出文档
               const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');

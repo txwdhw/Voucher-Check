@@ -26,7 +26,7 @@ export function MessageList() {
       ) : null}
 
       {messages.map((message, index) => {
-        const isLastAssistant = index === messages.length - 1 && message.role === 'assistant' && message.content;
+        const isLastAssistant = index === messages.length - 1 && message.role === 'assistant' && Boolean(message.content);
         return (
         <article
           className={`message ${message.role}${isRunning && isLastAssistant ? ' streaming' : ''}`}
@@ -34,7 +34,7 @@ export function MessageList() {
         >
           <div className="message-role">{formatRole(message.role)}</div>
           <div className="message-body">
-            <MessageContent role={message.role} content={message.content} />
+            <MessageContent role={message.role} content={message.content} isStreaming={isLastAssistant && isRunning} />
             {message.files?.length ? (
               <div className="file-stack">
                 {message.files.map((file) => (
@@ -91,23 +91,23 @@ export function MessageList() {
   );
 }
 
-function MessageContent({ role, content }: { role: 'assistant' | 'user' | 'system'; content: string }) {
-  const parsed = role === 'assistant' ? splitThinkingContent(content) : { answer: content, thinking: [] };
+function MessageContent({ role, content, isStreaming }: { role: 'assistant' | 'user' | 'system'; content: string; isStreaming?: boolean }) {
+  const parsed = role === 'assistant' ? splitThinkingContent(content) : { answer: content, thinking: [], thinkingInProgress: false };
 
   return (
     <>
-      {parsed.answer ? (
-        <div className="markdown-body">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{parsed.answer}</ReactMarkdown>
-        </div>
-      ) : null}
       {parsed.thinking.length ? (
-        <details className="thinking-details">
-          <summary>思考过程</summary>
+        <details className="thinking-details" open={parsed.thinkingInProgress}>
+          <summary>思考过程{parsed.thinkingInProgress ? '...' : ''}</summary>
           <div className="markdown-body thinking-body">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{parsed.thinking.join('\n\n---\n\n')}</ReactMarkdown>
           </div>
         </details>
+      ) : null}
+      {parsed.answer ? (
+        <div className="markdown-body">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{parsed.answer}</ReactMarkdown>
+        </div>
       ) : null}
     </>
   );
@@ -115,16 +115,33 @@ function MessageContent({ role, content }: { role: 'assistant' | 'user' | 'syste
 
 function splitThinkingContent(content: string) {
   const thinking: string[] = [];
-  let answer = content
-    .replace(/<think>([\s\S]*?)<\/think>/gi, (_match, captured: string) => {
-      thinking.push(captured.trim());
-      return '\n';
+  let thinkingInProgress = false;
+
+  // 1. 检测未闭合的 <think>（思考进行中）
+  const lastOpen = content.lastIndexOf('<think>');
+  const lastClose = content.lastIndexOf('</think>');
+  let remaining = content;
+
+  if (lastOpen > lastClose) {
+    // 有未闭合的 think 块 → 思考还在进行
+    const partial = remaining.slice(lastOpen + 7);
+    thinking.push(partial.trim());
+    thinkingInProgress = true;
+    remaining = remaining.slice(0, lastOpen);
+  }
+
+  // 2. 提取已闭合的 <think>...</think> 块
+  let answer = remaining
+    .replace(/<think>([\s\S]*?)<\/think>/gi, (_match: string, captured: string) => {
+      thinking.unshift(captured.trim());
+      return ' ';
     })
-    .replace(/```thinking\s*([\s\S]*?)```/gi, (_match, captured: string) => {
-      thinking.push(captured.trim());
-      return '\n';
+    .replace(/```thinking\s*([\s\S]*?)```/gi, (_match: string, captured: string) => {
+      thinking.unshift(captured.trim());
+      return ' ';
     });
 
+  // 3. 提取标签化的思考/结论
   const labelled = answer.match(
     /(?:^|\n)\s*(?:思考过程|推理过程|分析过程)[:：]\s*([\s\S]*?)(?=\n\s*(?:最终结论|结论|正文|方案)[:：]|\n#|\n##|$)/i
   );
@@ -136,7 +153,8 @@ function splitThinkingContent(content: string) {
   answer = answer.replace(/^\s*(?:最终结论|结论|正文|方案)[:：]\s*/im, '').trim();
   return {
     answer,
-    thinking: thinking.filter(Boolean)
+    thinking: thinking.filter(Boolean),
+    thinkingInProgress
   };
 }
 
