@@ -14,6 +14,7 @@ type ChatResponse = {
     message?: { content?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
     delta?: {
       content?: string;
+      reasoning_content?: string;
       tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
     };
   }>;
@@ -130,6 +131,7 @@ async function streamWithToolCallLoop(
       const decoder = new TextDecoder();
       let buffer = '';
       let roundContent = '';
+      let inReasoning = false; // 追踪 DeepSeek reasoning_content
       const toolCallsAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
 
       try {
@@ -152,8 +154,22 @@ async function streamWithToolCallLoop(
               const delta = parsed.choices?.[0]?.delta;
               if (!delta) continue;
 
-              // 文本 chunk → 直接转发（think 标签由前端 MessageList 处理折叠）
+              // reasoning_content → 包 <think> 标签转发
+              if (delta.reasoning_content) {
+                if (!inReasoning) {
+                  inReasoning = true;
+                  sender.send('llm:stream-chunk', { streamId, content: '<think>' });
+                }
+                fullContent += `<think>${delta.reasoning_content}</think>`;
+                sender.send('llm:stream-chunk', { streamId, content: delta.reasoning_content });
+              }
+
+              // content → 如果之前在推理，先闭合 </think>
               if (delta.content) {
+                if (inReasoning) {
+                  inReasoning = false;
+                  sender.send('llm:stream-chunk', { streamId, content: '</think>' });
+                }
                 roundContent += delta.content;
                 fullContent += delta.content;
                 sender.send('llm:stream-chunk', { streamId, content: delta.content });
