@@ -101,13 +101,7 @@ async function streamWithToolCallLoop(
         body.tools = tools;
       }
 
-      if (round === 1) {
-        sender.send('llm:stream-chunk', { streamId, content: '[请求中...]' });
-      }
-
-      let response: Response;
-      try {
-        response = await fetchWithRetry(
+      const response = await fetchWithRetry(
           `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
           {
             method: 'POST',
@@ -120,18 +114,11 @@ async function streamWithToolCallLoop(
           0,        // 不重试
           600_000   // 10分钟超时
         );
-        if (round === 1) {
-          sender.send('llm:stream-chunk', { streamId, content: `[已连接 HTTP ${response.status}]` });
-        }
-      } catch (fetchErr: any) {
-        sender.send('llm:stream-chunk', { streamId, content: `[请求失败: ${fetchErr?.message || String(fetchErr)}]` });
-        throw fetchErr;
-      }
 
       if (!response.ok || !response.body) {
         const errorText = await response.text().catch(() => '');
         console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
-        sender.send('llm:stream-chunk', { streamId, content: `[HTTP错误 ${response.status}: ${errorText.slice(0,200)}]` });
+        sender.send('llm:stream-chunk', { streamId, content: `请求失败：HTTP ${response.status}` });
         break;
       }
 
@@ -165,14 +152,6 @@ async function streamWithToolCallLoop(
               const parsed = JSON.parse(data) as ChatResponse;
               const delta = parsed.choices?.[0]?.delta;
               if (!delta) continue;
-
-              // 诊断：前3个delta的字段发给前端
-              if (round === 1 && !roundContent && !toolCallsAcc.size && !inReasoning) {
-                const keys = Object.keys(delta).filter(k => delta[k as keyof typeof delta]);
-                if (keys.length > 0) {
-                  sender.send('llm:stream-chunk', { streamId, content: `[DEBUG delta keys: ${keys.join(', ')}] ` });
-                }
-              }
 
               // reasoning_content → 包 <think> 标签转发
               if (delta.reasoning_content) {
@@ -393,37 +372,68 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
-      // B1: 发送确认标记
-      sender.send('llm:stream-chunk', { streamId, content: '[B1]' });
-
-      // B2: 设置上下文
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       const snapshotPath = params.context?.dataSnapshotPath
         || params.context?.report?.data_snapshot_path
         || '';
       setDataSnapshotPath(snapshotPath);
-      sender.send('llm:stream-chunk', { streamId, content: '[B2]' });
-
-      // B3: 解析模型
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const modelCap = getModelCapability(runtimeModel.id);
-      sender.send('llm:stream-chunk', { streamId, content: `[B3:${runtimeModel.model}]` });
 
-      // B4: 构建消息并流式调用
+      if (params.images?.length && !modelCap.vision) {
+        sender.send('llm:stream-error', { streamId, error: `当前模型 ${runtimeModel.model} 不支持图片识别。` });
+        return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
+      }
+
       const temperature = params.context?.clientName ? 0.1 : 0.3;
-      const streamUserPrompt = buildUserPrompt(params, '');
+
+      let semanticIndices: number[] | undefined;
+      if (params.context?.report?.findings?.length) {
+        semanticIndices = await semanticSearchFindings(params.prompt, params.context.report.findings, runtimeModel).catch(() => undefined);
+      }
+      const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
+
+      let searchContext = '';
+      if (isSearchIntent(params.prompt)) {
+        try {
+          const query = await generateSearchQuery(params.prompt, runtimeModel);
+          const result = await searchWeb(params.prompt, query);
+          if (result && !result.startsWith('没有搜索到')) {
+            searchContext = `\n\n---\n## 联网搜索结果\n\n${result}`;
+          }
+        } catch { /* 搜索失败不影响 */ }
+      }
+
+      const imageUrls: string[] = [];
+      if (params.images?.length) {
+        for (const img of params.images) {
+          if (img.startsWith('file://')) {
+            try { const data = await readFile(img.replace('file://', ''), 'utf-8'); imageUrls.push(data); } catch { /* skip */ }
+          } else if (img.startsWith('data:')) {
+            imageUrls.push(img);
+          }
+        }
+      }
+
+      const streamUserPrompt = buildUserPrompt(params, auditCtx) + searchContext;
+      const imageHint = imageUrls.length ? '\n\n[系统提示：用户已上传图片，请仔细查看图片内容。]' : '';
+      const streamUserContent: MessageContent = imageUrls.length
+        ? [{ type: 'text', text: streamUserPrompt + imageHint }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
+        : streamUserPrompt;
+
       const hasClient = Boolean(params.context?.clientName);
       const STREAM_ESSENTIAL_TOOLS = ['search_file_content', 'web_search'];
       let tools = TAX_TOOL_DEFINITIONS.filter((t) => STREAM_ESSENTIAL_TOOLS.includes(t.function.name));
       if (hasClient && params.context?.dataSnapshotPath) {
         tools = tools.concat(TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'query_financial_data'));
       }
+
       const messages: ChatMessage[] = [
-        { role: 'system', content: buildSystemPrompt(params, '', modelCap.vision) },
+        { role: 'system', content: buildSystemPrompt(params, auditCtx, modelCap.vision) },
         ...buildHistoryMessages(params),
-        { role: 'user', content: streamUserPrompt }
+        { role: 'user', content: streamUserContent }
       ];
-      sender.send('llm:stream-chunk', { streamId, content: '[B4]' });
+
       const answer = await streamWithToolCallLoop(
         runtimeModel, messages, tools, sender, streamId, temperature
       );
