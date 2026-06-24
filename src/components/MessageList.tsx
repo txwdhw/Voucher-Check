@@ -1,12 +1,40 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useChatStore } from '../stores/chat-store';
+
+function formatElapsed(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m > 0 ? `${m}m${s.toString().padStart(2, '0')}s` : `${s}s`;
+}
 
 export function MessageList() {
   const { messages, progress, isRunning } = useChatStore();
   const latestRef = useRef<HTMLDivElement>(null);
   const showTyping = isRunning && !progress;
+  const [streamStartTime, setStreamStartTime] = useState<number | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+
+  // 追踪流式开始时间
+  useEffect(() => {
+    if (isRunning && !streamStartTime) {
+      setStreamStartTime(Date.now());
+      setElapsed(0);
+    }
+    if (!isRunning && streamStartTime) {
+      setStreamStartTime(null);
+    }
+  }, [isRunning, streamStartTime]);
+
+  // 每秒更新计时器
+  useEffect(() => {
+    if (!isRunning || !streamStartTime) return;
+    const timer = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - streamStartTime) / 1000));
+    }, 200);
+    return () => clearInterval(timer);
+  }, [isRunning, streamStartTime]);
 
   useEffect(() => {
     latestRef.current?.scrollIntoView({ block: 'end' });
@@ -32,7 +60,12 @@ export function MessageList() {
           className={`message ${message.role}${isRunning && isLastAssistant ? ' streaming' : ''}`}
           key={message.id}
         >
-          <div className="message-role">{formatRole(message.role)}</div>
+          <div className="message-role">
+            {formatRole(message.role)}
+            {isRunning && isLastAssistant && elapsed > 0 ? (
+              <span className="stream-timer">{formatElapsed(elapsed)}</span>
+            ) : null}
+          </div>
           <div className="message-body">
             <MessageContent role={message.role} content={message.content} isStreaming={isLastAssistant && isRunning} />
             {message.files?.length ? (

@@ -1312,14 +1312,26 @@ select,
 }
 
 .message-role {
-  display: grid;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 28px;
-  place-items: center;
+  padding: 0 8px;
   background: var(--surface-soft);
   color: var(--muted);
   font-size: 11px;
   font-weight: 800;
   border-radius: 6px;
+}
+
+.stream-timer {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent, #4a90d9);
+  background: rgba(74, 144, 217, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 
 .message.user .message-role {
