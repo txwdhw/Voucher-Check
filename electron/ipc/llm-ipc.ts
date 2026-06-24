@@ -393,93 +393,17 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
-      sender.send('llm:stream-chunk', { streamId, content: '[handler entered]' });
-      if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
-      // 设置数据快照路径（供 Financial Data Query 工具使用）
-      const snapshotPath = params.context?.dataSnapshotPath
-        || params.context?.report?.data_snapshot_path
-        || '';
-      if (snapshotPath) setDataSnapshotPath(snapshotPath);
-      const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
-      const modelCap = getModelCapability(runtimeModel.id);
-
-      // 检查图片支持
-      if (params.images?.length) {
-        if (!modelCap.vision) {
-          sender.send('llm:stream-error', { streamId, error: `当前模型 ${runtimeModel.model} 不支持图片识别。请切换到支持视觉的模型。` });
-          return { answer: '', modelId: runtimeModel.id, model: runtimeModel.model };
-        }
-      }
-
-      const temperature = params.context?.clientName ? 0.1 : 0.3;
-
-      let semanticIndices: number[] | undefined;
-      if (params.context?.report?.findings?.length) {
-        semanticIndices = await semanticSearchFindings(params.prompt, params.context.report.findings, runtimeModel).catch(() => undefined);
-      }
-      const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
-
-      // 联网搜索预处理：LLM 生成精准 query → 搜索 → 注入结果
-      let searchContext = '';
-      if (isSearchIntent(params.prompt)) {
-        try {
-          const query = await generateSearchQuery(params.prompt, runtimeModel);
-          const result = await searchWeb(params.prompt, query);
-          if (result && !result.startsWith('没有搜索到')) {
-            searchContext = `\n\n---\n## 联网搜索结果\n\n> ⚠️ 以下内容来自搜索引擎，请基于此信息回答用户问题。**每条引用必须标注来源链接（Markdown 格式：[来源标题](URL)）**，不得编造不存在的内容。\n\n${result}`;
-          }
-        } catch { /* 搜索失败不影响正常对话 */ }
-      }
-
-      // 从临时文件读取图片
-      const imageUrls: string[] = [];
-      if (params.images?.length) {
-        for (const img of params.images) {
-          if (img.startsWith('file://')) {
-            try {
-              const data = await readFile(img.replace('file://', ''), 'utf-8');
-              imageUrls.push(data);
-            } catch { /* skip unreadable image */ }
-          } else if (img.startsWith('data:')) {
-            imageUrls.push(img);
-          }
-        }
-      }
-
-      const streamUserPrompt = buildUserPrompt(params, auditCtx) + searchContext;
-      const imageHint = imageUrls.length ? '\n\n[系统提示：用户已上传图片，请仔细查看图片内容并基于图片信息回答。]' : '';
-      const streamUserContent: MessageContent = imageUrls.length
-        ? [{ type: 'text', text: streamUserPrompt + imageHint }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
-        : streamUserPrompt;
-
-      // 流式模式下只提供最必要的工具，避免 LLM 过度调用工具导致卡顿
-      // 数据已在上下文中（buildDataContext），工具仅作后备
-      const hasClient = Boolean(params.context?.clientName);
-      const STREAM_ESSENTIAL_TOOLS = ['search_file_content', 'web_search'];
-      let tools = TAX_TOOL_DEFINITIONS.filter((t) => STREAM_ESSENTIAL_TOOLS.includes(t.function.name));
-      // 有客户上下文且存在数据快照时，才加入 query_financial_data（用于聚合计算）
-      if (hasClient && params.context?.dataSnapshotPath) {
-        tools = tools.concat(TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'query_financial_data'));
-      }
-
-      const messages: ChatMessage[] = [
-        { role: 'system', content: buildSystemPrompt(params, auditCtx, modelCap.vision) },
-        ...buildHistoryMessages(params),
-        { role: 'user', content: streamUserContent }
-      ];
-
-      // ── 流式 + 工具调用循环 ──
-      const answer = await streamWithToolCallLoop(
-        runtimeModel, messages, tools, sender, streamId, temperature
-      );
-      return { answer, modelId: runtimeModel.id, model: runtimeModel.model };
-
+      // ★ 短路测试：立即返回，验证IPC通道是否畅通
+      sender.send('llm:stream-chunk', { streamId, content: '[OK] handler reached, streamId=' + streamId });
+      sender.send('llm:stream-end', { streamId });
+      return { answer: '[OK]', modelId: 'debug', model: 'debug' };
     } catch (error: any) {
-      console.error(`[llm] stream error | model=${params.modelId}`, error);
       sender.send('llm:stream-error', { streamId, error: error?.message ?? String(error) });
       return { answer: '', modelId: 'error', model: '' };
     }
   });
+
+  // 原始 handler 代码已删除（git可恢复），当前仅做IPC短路测试
 
   // ── 流式取消 ──
   ipcMain.handle('llm:cancel-stream', async () => {
