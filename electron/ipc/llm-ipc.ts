@@ -156,10 +156,12 @@ async function streamWithToolCallLoop(
               const delta = parsed.choices?.[0]?.delta;
               if (!delta) continue;
 
-              // 调试：记录 delta 中存在的字段
-              if (round === 1 && !roundContent && !toolCallsAcc.size) {
+              // 诊断：前3个delta的字段发给前端
+              if (round === 1 && !roundContent && !toolCallsAcc.size && !inReasoning) {
                 const keys = Object.keys(delta).filter(k => delta[k as keyof typeof delta]);
-                if (keys.length) console.log(`[llm] first delta keys: ${keys.join(', ')}`);
+                if (keys.length > 0) {
+                  sender.send('llm:stream-chunk', { streamId, content: `[DEBUG delta keys: ${keys.join(', ')}] ` });
+                }
               }
 
               // reasoning_content → 包 <think> 标签转发
