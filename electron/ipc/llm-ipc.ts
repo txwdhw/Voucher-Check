@@ -62,6 +62,15 @@ function sleep(ms: number) { return new Promise((r) => setTimeout(r, ms)); }
 
 // ── 流式 + 工具调用循环 ──
 
+// ── 流式 + 工具调用循环 ──
+
+/** 过滤 DeepSeek <think> 标签（思考过程不展示给用户） */
+function filterThinkingContent(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```thinking[\s\S]*?```/gi, '');
+}
+
 async function streamWithToolCallLoop(
   runtimeModel: RuntimeModelConfig,
   messages: ChatMessage[],
@@ -74,184 +83,209 @@ async function streamWithToolCallLoop(
   let fullContent = '';
   let round = 0;
   const maxRounds = 3;
-  const HARD_TIMEOUT_MS = 180_000; // 3分钟硬超时
-  const TOOL_TIMEOUT_MS = 20_000;  // 单个工具执行超时
+  const HARD_TIMEOUT_MS = 180_000;
+  const TOOL_TIMEOUT_MS = 20_000;
   const startTime = Date.now();
+  let streamEnded = false;
 
-  while (round < maxRounds) {
-    // 硬超时检查
-    if (Date.now() - startTime > HARD_TIMEOUT_MS) {
-      console.error(`[llm] hard timeout after ${HARD_TIMEOUT_MS}ms at round ${round}`);
-      sender.send('llm:stream-chunk', { streamId, content: '\n\n[回答超时，请重试或简化问题]' });
-      break;
+  // 保证 stream-end 一定会发送
+  function ensureStreamEnd() {
+    if (!streamEnded) {
+      streamEnded = true;
+      sender.send('llm:stream-end', { streamId });
     }
+  }
 
-    round++;
-
-    const body: any = {
-      model: runtimeModel.model,
-      temperature,
-      messages: currentMessages,
-      stream: true,
-    };
-    if (tools && tools.length > 0) {
-      body.tools = tools;
-    }
-
-    const response = await fetchWithRetry(
-      `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${runtimeModel.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      }
-    );
-
-    if (!response.ok || !response.body) {
-      const errorText = await response.text().catch(() => '');
-      console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
-      sender.send('llm:stream-error', { streamId, error: `HTTP ${response.status}: ${errorText}` });
-      return fullContent || '';
-    }
-
-    // 首次流开始时发送 stream-start
-    if (round === 1) {
-      sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model, imageCount: 0 });
-    }
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let roundContent = '';
-    const toolCallsAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
-
-    try {
-      while (true) {
-        // 硬超时检查
-        if (Date.now() - startTime > HARD_TIMEOUT_MS) {
-          reader.cancel();
-          break;
-        }
-
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data:')) continue;
-          const data = trimmed.slice(5).trim();
-          if (data === '[DONE]') break;
-
-          try {
-            const parsed = JSON.parse(data) as ChatResponse;
-            const delta = parsed.choices?.[0]?.delta;
-            if (!delta) continue;
-
-            // 文本 chunk → 转发到渲染进程
-            if (delta.content) {
-              roundContent += delta.content;
-              fullContent += delta.content;
-              sender.send('llm:stream-chunk', { streamId, content: delta.content });
-            }
-
-            // 工具调用 chunk → 累积
-            if (delta.tool_calls) {
-              for (const tc of delta.tool_calls) {
-                const idx = tc.index ?? 0;
-                const entry = toolCallsAcc.get(idx) || { id: '', name: '', arguments: '' };
-                if (tc.id) entry.id = tc.id;
-                if (tc.function?.name) entry.name += tc.function.name;
-                if (tc.function?.arguments) entry.arguments += tc.function.arguments;
-                toolCallsAcc.set(idx, entry);
-              }
-            }
-          } catch {
-            // 非 JSON 行，跳过
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-
-    // 如果有有效的工具调用 → 执行工具并继续循环
-    if (toolCallsAcc.size > 0) {
-      const toolCalls = Array.from(toolCallsAcc.values()).filter(
-        tc => tc.name && tc.arguments
-      );
-
-      if (toolCalls.length === 0) {
-        // 工具调用解析失败（空name或空arguments）→ 不再循环，直接返回已有文本
-        console.warn('[llm] tool calls parsed but all have empty name/arguments, breaking loop');
+  try {
+    while (round < maxRounds) {
+      if (Date.now() - startTime > HARD_TIMEOUT_MS) {
+        console.error(`[llm] hard timeout after ${HARD_TIMEOUT_MS}ms at round ${round}`);
+        sender.send('llm:stream-chunk', { streamId, content: '\n\n[回答超时，请重试或简化问题]' });
         break;
       }
 
-      console.log(`[llm] round ${round}: executing ${toolCalls.length} tool(s): ${toolCalls.map(tc => tc.name).join(', ')}`);
+      round++;
 
-      // 将助手消息（含 tool_calls）加入对话
-      currentMessages.push({
-        role: 'assistant',
-        content: roundContent || '',
-        tool_calls: toolCalls.map(tc => ({
-          id: tc.id,
-          function: { name: tc.name, arguments: tc.arguments },
-        })),
-      } as any);
-
-      // 执行每个工具并加入结果（带超时）
-      for (const tc of toolCalls) {
-        let args: Record<string, any> = {};
-        try { args = JSON.parse(tc.arguments || '{}'); } catch { args = {}; }
-
-        let result: string;
-        try {
-          result = await Promise.race([
-            executeTaxTool(tc.name, args),
-            new Promise<string>((resolve) =>
-              setTimeout(() => resolve(`工具 ${tc.name} 执行超时（${TOOL_TIMEOUT_MS / 1000}秒），请重试。`), TOOL_TIMEOUT_MS)
-            ),
-          ]);
-        } catch (err) {
-          result = `工具执行失败：${err instanceof Error ? err.message : String(err)}`;
-        }
-
-        console.log(`[llm] tool ${tc.name} result (first 200 chars): ${result.slice(0, 200)}`);
-        currentMessages.push({
-          role: 'tool',
-          content: result,
-          tool_call_id: tc.id,
-        });
+      const body: any = {
+        model: runtimeModel.model,
+        temperature,
+        messages: currentMessages,
+        stream: true,
+      };
+      if (tools && tools.length > 0) {
+        body.tools = tools;
       }
 
-      continue; // 下一轮循环
+      const response = await fetchWithRetry(
+        `${runtimeModel.baseUrl.replace(/\/$/, '')}/chat/completions`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${runtimeModel.apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        }
+      );
+
+      if (!response.ok || !response.body) {
+        const errorText = await response.text().catch(() => '');
+        console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
+        // 如果已有内容就保留，否则显示错误
+        if (!fullContent) {
+          sender.send('llm:stream-chunk', { streamId, content: `请求失败：HTTP ${response.status}` });
+        }
+        break;
+      }
+
+      if (round === 1) {
+        sender.send('llm:stream-start', { streamId, modelId: runtimeModel.id, model: runtimeModel.model, imageCount: 0 });
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let roundContent = '';
+      const toolCallsAcc: Map<number, { id: string; name: string; arguments: string }> = new Map();
+
+      try {
+        while (true) {
+          if (Date.now() - startTime > HARD_TIMEOUT_MS) {
+            reader.cancel();
+            break;
+          }
+
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || !trimmed.startsWith('data:')) continue;
+            const data = trimmed.slice(5).trim();
+            if (data === '[DONE]') break;
+
+            try {
+              const parsed = JSON.parse(data) as ChatResponse;
+              const delta = parsed.choices?.[0]?.delta;
+              if (!delta) continue;
+
+              // 文本 chunk → 过滤 think 标签后转发
+              if (delta.content) {
+                const filtered = filterThinkingContent(delta.content);
+                roundContent += delta.content; // 保留原始内容（工具调用可能需要完整上下文）
+                fullContent += delta.content;
+                if (filtered) {
+                  sender.send('llm:stream-chunk', { streamId, content: filtered });
+                }
+              }
+
+              // 工具调用 chunk → 累积
+              if (delta.tool_calls) {
+                for (const tc of delta.tool_calls) {
+                  const idx = tc.index ?? 0;
+                  const entry = toolCallsAcc.get(idx) || { id: '', name: '', arguments: '' };
+                  if (tc.id) entry.id = tc.id;
+                  if (tc.function?.name) entry.name += tc.function.name;
+                  if (tc.function?.arguments) entry.arguments += tc.function.arguments;
+                  toolCallsAcc.set(idx, entry);
+                }
+              }
+            } catch {
+              // 非 JSON 行，跳过
+            }
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      // 如果有有效的工具调用
+      if (toolCallsAcc.size > 0) {
+        const toolCalls = Array.from(toolCallsAcc.values()).filter(
+          tc => tc.name && tc.arguments
+        );
+
+        if (toolCalls.length === 0) {
+          console.warn('[llm] tool calls parsed but all empty, breaking loop');
+          break;
+        }
+
+        console.log(`[llm] round ${round}: executing ${toolCalls.length} tool(s): ${toolCalls.map(tc => tc.name).join(', ')}`);
+
+        // 提示用户正在查询数据
+        const toolNames = toolCalls.map(tc => tc.name === 'search_file_content' ? '搜索文件' : tc.name === 'query_financial_data' ? '查询数据' : tc.name === 'web_search' ? '联网搜索' : tc.name).join('、');
+        sender.send('llm:stream-chunk', { streamId, content: `\n> 🔍 正在${toolNames}...\n\n` });
+
+        currentMessages.push({
+          role: 'assistant',
+          content: roundContent || '',
+          tool_calls: toolCalls.map(tc => ({
+            id: tc.id,
+            function: { name: tc.name, arguments: tc.arguments },
+          })),
+        } as any);
+
+        for (const tc of toolCalls) {
+          let args: Record<string, any> = {};
+          try { args = JSON.parse(tc.arguments || '{}'); } catch { args = {}; }
+
+          let result: string;
+          try {
+            result = await Promise.race([
+              executeTaxTool(tc.name, args),
+              new Promise<string>((resolve) =>
+                setTimeout(() => resolve(`工具 ${tc.name} 执行超时，请重试。`), TOOL_TIMEOUT_MS)
+              ),
+            ]);
+          } catch (err) {
+            result = `工具执行失败：${err instanceof Error ? err.message : String(err)}`;
+          }
+
+          console.log(`[llm] tool ${tc.name} result (first 200 chars): ${result.slice(0, 200)}`);
+          currentMessages.push({
+            role: 'tool',
+            content: result,
+            tool_call_id: tc.id,
+          });
+        }
+
+        continue;
+      }
+
+      // 没有工具调用 → 完成
+      break;
     }
 
-    // 没有工具调用 → 返回文本
-    break;
-  }
-
-  // 如果循环结束仍无内容 → 强制要求模型生成文本回复
-  if (!fullContent && round >= maxRounds) {
-    console.warn('[llm] max rounds reached with no text content, forcing final answer');
-    currentMessages.push({ role: 'user', content: '请基于以上工具返回的信息，用中文简洁回答用户最初的问题。' });
-    try {
-      const finalAnswer = await askModelWithMessages(runtimeModel, currentMessages, temperature);
-      fullContent = finalAnswer;
-      sender.send('llm:stream-chunk', { streamId, content: finalAnswer });
-    } catch (err) {
-      fullContent = `抱歉，处理超时。请尝试简化问题或分步提问。`;
-      sender.send('llm:stream-chunk', { streamId, content: fullContent });
+    // 如果循环结束仍无内容 → 强制生成文本回复
+    if (!fullContent && round >= maxRounds) {
+      console.warn('[llm] max rounds with no text, forcing final answer');
+      currentMessages.push({ role: 'user', content: '请基于以上工具返回的信息，用中文简洁回答用户最初的问题。' });
+      try {
+        const finalAnswer = await askModelWithMessages(runtimeModel, currentMessages, temperature);
+        fullContent = finalAnswer;
+        const filtered = filterThinkingContent(finalAnswer);
+        if (filtered) sender.send('llm:stream-chunk', { streamId, content: filtered });
+      } catch (err) {
+        fullContent = `抱歉，处理超时。请尝试简化问题或分步提问。`;
+        sender.send('llm:stream-chunk', { streamId, content: fullContent });
+      }
     }
+  } catch (err) {
+    // 顶层异常兜底
+    console.error('[llm] unhandled error in streamWithToolCallLoop:', err);
+    if (!fullContent) {
+      const msg = `模型调用异常：${err instanceof Error ? err.message : String(err)}`;
+      sender.send('llm:stream-chunk', { streamId, content: msg });
+      fullContent = msg;
+    }
+  } finally {
+    ensureStreamEnd();
   }
 
-  sender.send('llm:stream-end', { streamId });
   return fullContent;
 }
 
