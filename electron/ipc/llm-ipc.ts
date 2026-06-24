@@ -393,6 +393,7 @@ export function registerLlmIpc(ipcMain: IpcMain) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
     try {
+      sender.send('llm:stream-chunk', { streamId, content: '[handler entered]' });
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
       // 设置数据快照路径（供 Financial Data Query 工具使用）
       const snapshotPath = params.context?.dataSnapshotPath
