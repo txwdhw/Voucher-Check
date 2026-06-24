@@ -415,7 +415,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const welcomeMessage = {
       id: `welcome-${Date.now()}`,
       role: 'assistant' as const,
-      content: '请问有什么可以帮你的吗？',
+      content: '已清空对话及上传文件。请重新选择月份文件夹以载入数据。',
     };
     useChatStore.setState({
       messages: [welcomeMessage],
@@ -428,6 +428,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           messages: [welcomeMessage],
           activeReport: null,
           files: [],
+          folder: null,  // 同时清除文件夹引用，确保下次对话不会引用旧数据快照
         },
       },
     });
