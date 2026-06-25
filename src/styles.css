@@ -1666,6 +1666,13 @@ select,
   height: 38px;
   flex: 0 0 38px;
   border-radius: 4px;
+  overflow: hidden;
+}
+
+.file-thumb-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .file-thumb-info {

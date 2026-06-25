@@ -3,25 +3,25 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useChatStore } from '../stores/chat-store';
 
-// file-icon-vectors vivid set
-import icoXlsx from 'file-icon-vectors/dist/icons/vivid/xlsx.svg';
-import icoXls from 'file-icon-vectors/dist/icons/vivid/xls.svg';
-import icoCsv from 'file-icon-vectors/dist/icons/vivid/csv.svg';
-import icoDocx from 'file-icon-vectors/dist/icons/vivid/docx.svg';
-import icoDoc from 'file-icon-vectors/dist/icons/vivid/doc.svg';
-import icoPdf from 'file-icon-vectors/dist/icons/vivid/pdf.svg';
-import icoPng from 'file-icon-vectors/dist/icons/vivid/png.svg';
-import icoJpg from 'file-icon-vectors/dist/icons/vivid/jpg.svg';
-import icoJpeg from 'file-icon-vectors/dist/icons/vivid/jpeg.svg';
-import icoGif from 'file-icon-vectors/dist/icons/vivid/gif.svg';
-import icoWebp from 'file-icon-vectors/dist/icons/vivid/webp.svg';
-import icoSvg from 'file-icon-vectors/dist/icons/vivid/svg.svg';
-import icoTxt from 'file-icon-vectors/dist/icons/vivid/txt.svg';
-import icoMd from 'file-icon-vectors/dist/icons/vivid/md.svg';
-import icoPpt from 'file-icon-vectors/dist/icons/vivid/ppt.svg';
-import icoZip from 'file-icon-vectors/dist/icons/vivid/zip.svg';
-import icoRar from 'file-icon-vectors/dist/icons/vivid/rar.svg';
-import icoBlank from 'file-icon-vectors/dist/icons/vivid/blank.svg';
+// file-icon-vectors vivid set (raw inline to preserve <style> blocks)
+import icoXlsx from 'file-icon-vectors/dist/icons/vivid/xlsx.svg?raw';
+import icoXls from 'file-icon-vectors/dist/icons/vivid/xls.svg?raw';
+import icoCsv from 'file-icon-vectors/dist/icons/vivid/csv.svg?raw';
+import icoDocx from 'file-icon-vectors/dist/icons/vivid/docx.svg?raw';
+import icoDoc from 'file-icon-vectors/dist/icons/vivid/doc.svg?raw';
+import icoPdf from 'file-icon-vectors/dist/icons/vivid/pdf.svg?raw';
+import icoPng from 'file-icon-vectors/dist/icons/vivid/png.svg?raw';
+import icoJpg from 'file-icon-vectors/dist/icons/vivid/jpg.svg?raw';
+import icoJpeg from 'file-icon-vectors/dist/icons/vivid/jpeg.svg?raw';
+import icoGif from 'file-icon-vectors/dist/icons/vivid/gif.svg?raw';
+import icoWebp from 'file-icon-vectors/dist/icons/vivid/webp.svg?raw';
+import icoSvg from 'file-icon-vectors/dist/icons/vivid/svg.svg?raw';
+import icoTxt from 'file-icon-vectors/dist/icons/vivid/txt.svg?raw';
+import icoMd from 'file-icon-vectors/dist/icons/vivid/md.svg?raw';
+import icoPpt from 'file-icon-vectors/dist/icons/vivid/ppt.svg?raw';
+import icoZip from 'file-icon-vectors/dist/icons/vivid/zip.svg?raw';
+import icoRar from 'file-icon-vectors/dist/icons/vivid/rar.svg?raw';
+import icoBlank from 'file-icon-vectors/dist/icons/vivid/blank.svg?raw';
 
 const fileIconMap: Record<string, string> = {
   xlsx: icoXlsx, xls: icoXls, csv: icoCsv,
@@ -39,7 +39,7 @@ function formatElapsed(seconds: number): string {
   return m > 0 ? `${m}m${s.toString().padStart(2, '0')}s` : `${s}s`;
 }
 
-function fileIconSrc(ext: string): string {
+function fileIconMarkup(ext: string): string {
   return fileIconMap[ext.toLowerCase()] ?? icoBlank;
 }
 
@@ -132,7 +132,7 @@ export function MessageList() {
                     title={`双击打开：${file.name}`}
                     onDoubleClick={() => window.voucherAI.openPath(file.path)}
                   >
-                    <img className="file-thumb-icon" src={fileIconSrc(file.extension)} alt={file.extension} />
+                    <span className="file-thumb-icon" dangerouslySetInnerHTML={{ __html: fileIconMarkup(file.extension) }} />
                     <span className="file-thumb-info">
                       <strong>{file.name}</strong>
                       <small>{formatSize(file.size)}</small>
