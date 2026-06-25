@@ -210,9 +210,11 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
       const filePath = path.join(outputDir, `${timestamp()}-${safeSegment(params.title)}${artifactExtension(params.type)}`);
       await fs.writeFile(filePath, stripThinkingContent(params.content), 'utf8');
 
-      const errorMessage = await shell.openPath(filePath);
-      if (errorMessage) {
-        return { ok: false, path: filePath, message: errorMessage };
+      if (!params.skipOpen) {
+        const errorMessage = await shell.openPath(filePath);
+        if (errorMessage) {
+          return { ok: false, path: filePath, message: errorMessage };
+        }
       }
       return { ok: true, path: filePath };
     } catch (error) {

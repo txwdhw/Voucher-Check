@@ -218,6 +218,7 @@ export interface SaveArtifactParams {
   title: string;
   type: ArtifactType;
   content: string;
+  skipOpen?: boolean;
 }
 
 export interface SaveArtifactResult {

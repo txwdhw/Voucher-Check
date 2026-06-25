@@ -690,7 +690,8 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
               const result = await window.voucherAI.saveArtifact({
                 title: menuArtifact.title,
                 type: menuArtifact.type,
-                content: menuArtifact.content
+                content: menuArtifact.content,
+                skipOpen: true,
               });
               targetPath = result.path;
             }
