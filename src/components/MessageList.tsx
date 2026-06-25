@@ -3,95 +3,44 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useChatStore } from '../stores/chat-store';
 
+// file-icon-vectors vivid set
+import icoXlsx from 'file-icon-vectors/dist/icons/vivid/xlsx.svg';
+import icoXls from 'file-icon-vectors/dist/icons/vivid/xls.svg';
+import icoCsv from 'file-icon-vectors/dist/icons/vivid/csv.svg';
+import icoDocx from 'file-icon-vectors/dist/icons/vivid/docx.svg';
+import icoDoc from 'file-icon-vectors/dist/icons/vivid/doc.svg';
+import icoPdf from 'file-icon-vectors/dist/icons/vivid/pdf.svg';
+import icoPng from 'file-icon-vectors/dist/icons/vivid/png.svg';
+import icoJpg from 'file-icon-vectors/dist/icons/vivid/jpg.svg';
+import icoJpeg from 'file-icon-vectors/dist/icons/vivid/jpeg.svg';
+import icoGif from 'file-icon-vectors/dist/icons/vivid/gif.svg';
+import icoWebp from 'file-icon-vectors/dist/icons/vivid/webp.svg';
+import icoSvg from 'file-icon-vectors/dist/icons/vivid/svg.svg';
+import icoTxt from 'file-icon-vectors/dist/icons/vivid/txt.svg';
+import icoMd from 'file-icon-vectors/dist/icons/vivid/md.svg';
+import icoPpt from 'file-icon-vectors/dist/icons/vivid/ppt.svg';
+import icoZip from 'file-icon-vectors/dist/icons/vivid/zip.svg';
+import icoRar from 'file-icon-vectors/dist/icons/vivid/rar.svg';
+import icoBlank from 'file-icon-vectors/dist/icons/vivid/blank.svg';
+
+const fileIconMap: Record<string, string> = {
+  xlsx: icoXlsx, xls: icoXls, csv: icoCsv,
+  docx: icoDocx, doc: icoDoc,
+  pdf: icoPdf,
+  png: icoPng, jpg: icoJpg, jpeg: icoJpeg, gif: icoGif, webp: icoWebp, svg: icoSvg, bmp: icoPng,
+  txt: icoTxt, md: icoMd,
+  ppt: icoPpt, pptx: icoPpt,
+  zip: icoZip, rar: icoRar, '7z': icoZip, gz: icoZip,
+};
+
 function formatElapsed(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return m > 0 ? `${m}m${s.toString().padStart(2, '0')}s` : `${s}s`;
 }
 
-function fileIcon(ext: string): { svg: JSX.Element; color: string } {
-  const e = ext.toLowerCase();
-  // Excel / 电子表格 — 表格+柱状图
-  if (e === 'xlsx' || e === 'xls' || e === 'csv') {
-    return {
-      color: '#1a7a4c',
-      svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="8" width="3" height="12" rx="0.5" />
-          <rect x="8" y="4" width="3" height="16" rx="0.5" />
-          <rect x="13" y="10" width="3" height="10" rx="0.5" />
-          <rect x="18" y="6" width="3" height="14" rx="0.5" />
-        </svg>
-      ),
-    };
-  }
-  // Word / 文档 — 页面+文字行+W标记
-  if (e === 'docx' || e === 'doc') {
-    return {
-      color: '#1a6dd4',
-      svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 4h16v16H4z" />
-          <line x1="7" y1="9" x2="17" y2="9" />
-          <line x1="7" y1="13" x2="17" y2="13" />
-          <line x1="7" y1="17" x2="12" y2="17" />
-          <polyline points="8 4 8 2 16 2 16 4" />
-        </svg>
-      ),
-    };
-  }
-  // PDF — 文档+红章
-  if (e === 'pdf') {
-    return {
-      color: '#c0392b',
-      svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
-          <polyline points="14 2 14 8 20 8" />
-          <circle cx="11" cy="14.5" r="2.5" />
-          <path d="M9 16l-1.5 2.5h7" />
-        </svg>
-      ),
-    };
-  }
-  // 图片 — 山景
-  if (e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'gif' || e === 'webp' || e === 'bmp' || e === 'svg') {
-    return {
-      color: '#c06a1a',
-      svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none" />
-          <polyline points="3 17 8 13 12 15 16 11 21 17" />
-        </svg>
-      ),
-    };
-  }
-  // 文本 / Markdown — 多行文字
-  if (e === 'txt' || e === 'md') {
-    return {
-      color: '#5a6268',
-      svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="12" x2="16" y2="12" />
-          <line x1="8" y1="15" x2="14" y2="15" />
-          <line x1="8" y1="18" x2="11" y2="18" />
-        </svg>
-      ),
-    };
-  }
-  // 通用文件
-  return {
-    color: '#6b7280',
-    svg: (
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
-        <polyline points="14 2 14 8 20 8" />
-      </svg>
-    ),
-  };
+function fileIconSrc(ext: string): string {
+  return fileIconMap[ext.toLowerCase()] ?? icoBlank;
 }
 
 export function MessageList() {
@@ -176,25 +125,20 @@ export function MessageList() {
             ) : null}
             {message.files?.length ? (
               <div className="file-stack">
-                {message.files.map((file) => {
-                  const icon = fileIcon(file.extension);
-                  return (
-                    <div
-                      className="file-thumb"
-                      key={file.path}
-                      title={`双击打开：${file.name}`}
-                      onDoubleClick={() => window.voucherAI.openPath(file.path)}
-                    >
-                      <span className="file-thumb-icon" style={{ background: icon.color, color: '#fff' }}>
-                        {icon.svg}
-                      </span>
-                      <span className="file-thumb-info">
-                        <strong>{file.name}</strong>
-                        <small>{formatSize(file.size)}</small>
-                      </span>
-                    </div>
-                  );
-                })}
+                {message.files.map((file) => (
+                  <div
+                    className="file-thumb"
+                    key={file.path}
+                    title={`双击打开：${file.name}`}
+                    onDoubleClick={() => window.voucherAI.openPath(file.path)}
+                  >
+                    <img className="file-thumb-icon" src={fileIconSrc(file.extension)} alt={file.extension} />
+                    <span className="file-thumb-info">
+                      <strong>{file.name}</strong>
+                      <small>{formatSize(file.size)}</small>
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : null}
             {message.report ? (
