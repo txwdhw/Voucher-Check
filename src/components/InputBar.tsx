@@ -39,22 +39,6 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     return Boolean(activeClientId);
   }
 
-  // 全局粘贴监听（兜底）
-  useEffect(() => {
-    const onPaste = (event: ClipboardEvent) => {
-      const items = event.clipboardData?.items;
-      if (!items) return;
-      for (const item of items) {
-        if (item.type.startsWith('image/')) {
-          event.preventDefault();
-          const file = item.getAsFile();
-          if (file) readImageAsBase64(file);
-        }
-      }
-    };
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
-  }, []);
 
   function focusTextareaSoon() {
     window.setTimeout(() => textareaRef.current?.focus(), 0);
@@ -118,13 +102,13 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   // ── 图片处理 ──
 
   function handlePaste(event: React.ClipboardEvent) {
+    event.stopPropagation();
     const items = event.clipboardData?.items;
     if (!items) return;
     for (const item of items) {
       if (item.type.startsWith('image/')) {
         event.preventDefault();
         const file = item.getAsFile();
-        console.log('[paste] image detected:', item.type, 'size:', file?.size);
         if (file) readImageAsBase64(file);
       }
     }
