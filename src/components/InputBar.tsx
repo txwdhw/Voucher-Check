@@ -205,21 +205,24 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    // 读取最近消息中的文件内容注入 prompt
+    // 读取最近一条文件消息中的文件内容注入 prompt（只取最新上传的）
     let finalText = text;
-    const recentFiles = messages.slice(-5).flatMap(m => m.files || []);
-    if (recentFiles.length > 0) {
-      const paths = recentFiles.map(f => f.path);
+    const lastFileMsg = [...messages].reverse().find(m => m.files?.length);
+    const newFiles = lastFileMsg?.files ?? [];
+    if (newFiles.length > 0 && lastFileMsg) {
+      const paths = newFiles.map(f => f.path);
       const contents = await window.voucherAI.readFileContent(paths);
       const parts: string[] = [];
-      for (let i = 0; i < recentFiles.length; i++) {
+      for (let i = 0; i < newFiles.length; i++) {
         if (contents[i]) {
-          parts.push(`[文件: ${recentFiles[i].name}]\n${contents[i]}\n[/文件]`);
+          parts.push(`[文件: ${newFiles[i].name}]\n${contents[i]}\n[/文件]`);
         }
       }
       if (parts.length > 0) {
         finalText = parts.join('\n') + '\n' + text;
       }
+      // 清空已读文件，避免下次发送时重复注入
+      lastFileMsg.files = [];
     }
 
     await askModel(finalText, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
