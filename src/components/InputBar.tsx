@@ -750,7 +750,9 @@ function shouldCreateArtifact(prompt: string, answer: string) {
     );
   const explicitHtml = /html|网页|页面|落地页/.test(normalizedPrompt) && hasExplicitCreateAction;
   const explicitOutputArea = /右侧产出|产出栏|生成到右侧|放到右侧|保存到右侧/.test(normalizedPrompt);
-  return (explicitOutputArea || explicitHtml || (hasExplicitCreateAction && hasArtifactTarget)) && answer.trim().length >= 240;
+  // 明确指令（如"生成md文档"）直接产出，不要求字数门槛
+  const explicit = explicitOutputArea || explicitHtml || (hasExplicitCreateAction && hasArtifactTarget);
+  return explicit && answer.trim().length >= 20;
 }
 
 function inferArtifactType(prompt: string, answer: string): ArtifactType {
