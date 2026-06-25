@@ -13,6 +13,9 @@ const voucherAI = {
   selectAnalysisSource(options) {
     return ipcRenderer.invoke('files:select-analysis-source', options);
   },
+  selectDocuments(options) {
+    return ipcRenderer.invoke('files:select-documents', options);
+  },
   ensureWorkspaceFolder(params) {
     return ipcRenderer.invoke('files:ensure-workspace-folder', params);
   },
