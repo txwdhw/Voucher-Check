@@ -9,6 +9,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [images, setImages] = useState<string[]>([]); // base64 images
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const consumedFileMsgIds = useRef<Set<string>>(new Set());
   const {
     clients,
     activeClientId,
@@ -205,17 +206,16 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    // 收集所有未被消费的文件消息中的文件（从末尾向前，遇到无文件的消息停止）
+    // 收集所有未被消费的文件消息中的文件（从末尾向前，遇到对话消息停止）
     let finalText = text;
     const pendingFiles: FileInfo[] = [];
-    const consumedMsgIds: string[] = [];
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (m.files?.length && m.role === 'user') {
-        pendingFiles.unshift(...m.files);  // 保持上传顺序
-        consumedMsgIds.push(m.id);
+      if (m.files?.length && m.role === 'user' && !consumedFileMsgIds.current.has(m.id)) {
+        pendingFiles.unshift(...m.files);
+        consumedFileMsgIds.current.add(m.id);
       } else if (m.role === 'user' || m.role === 'assistant') {
-        break;  // 遇到对话消息就停止
+        break;
       }
     }
     if (pendingFiles.length > 0) {
@@ -229,10 +229,6 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       }
       if (parts.length > 0) {
         finalText = parts.join('\n') + '\n' + text;
-      }
-      // 清空已消费的文件消息
-      for (const m of messages) {
-        if (consumedMsgIds.includes(m.id)) m.files = [];
       }
     }
 
