@@ -34,6 +34,9 @@ const voucherAI = {
   selectDocuments(options?: { defaultPath?: string }): Promise<FileInfo[]> {
     return ipcRenderer.invoke('files:select-documents', options);
   },
+  readFileContent(paths: string[]): Promise<string[]> {
+    return ipcRenderer.invoke('files:read-content', paths);
+  },
   ensureWorkspaceFolder(params: {
     rootPath: string;
     clientName: string;

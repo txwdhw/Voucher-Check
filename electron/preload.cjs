@@ -16,6 +16,9 @@ const voucherAI = {
   selectDocuments(options) {
     return ipcRenderer.invoke('files:select-documents', options);
   },
+  readFileContent(paths) {
+    return ipcRenderer.invoke('files:read-content', paths);
+  },
   ensureWorkspaceFolder(params) {
     return ipcRenderer.invoke('files:ensure-workspace-folder', params);
   },

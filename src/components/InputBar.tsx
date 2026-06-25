@@ -205,7 +205,24 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    await askModel(text, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
+    // 读取最近消息中的文件内容注入 prompt
+    let finalText = text;
+    const recentFiles = messages.slice(-5).flatMap(m => m.files || []);
+    if (recentFiles.length > 0) {
+      const paths = recentFiles.map(f => f.path);
+      const contents = await window.voucherAI.readFileContent(paths);
+      const parts: string[] = [];
+      for (let i = 0; i < recentFiles.length; i++) {
+        if (contents[i]) {
+          parts.push(`[文件: ${recentFiles[i].name}]\n${contents[i]}\n[/文件]`);
+        }
+      }
+      if (parts.length > 0) {
+        finalText = parts.join('\n') + '\n' + text;
+      }
+    }
+
+    await askModel(finalText, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
   }
 
   async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null, modelImages?: string[]) {

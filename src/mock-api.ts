@@ -87,6 +87,9 @@ export function installMockApi() {
     async selectDocuments(_options?: { defaultPath?: string }) {
     	return [];
     },
+    async readFileContent(_paths: string[]) {
+    	return [];
+    },
     async ensureWorkspaceFolder(params: {
       rootPath: string;
       clientName: string;

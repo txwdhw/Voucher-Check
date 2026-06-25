@@ -1,6 +1,7 @@
 import { app, dialog, shell, type IpcMain } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import mammoth from 'mammoth';
 import type {
   AnalysisSource,
   FileInfo,
@@ -90,6 +91,43 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
     }
 
     return readFileInfos(result.filePaths);
+  });
+
+  ipcMain.handle('files:read-content', async (_event, filePaths: string[]): Promise<string[]> => {
+    const MAX_LEN = 8000;
+    const results: string[] = [];
+    for (const fp of filePaths) {
+      const ext = path.extname(fp).toLowerCase();
+      try {
+        let text = '';
+        if (ext === '.txt' || ext === '.md' || ext === '.csv') {
+          text = await fs.readFile(fp, 'utf-8');
+        } else if (ext === '.docx') {
+          const r = await mammoth.extractRawText({ path: fp });
+          text = r.value;
+        } else if (ext === '.pdf') {
+          // PDF text extraction requires a proper parser like pdfjs-dist
+          // For now, skip binary PDF — most PDFs need OCR or structured extraction
+          results.push('');
+          continue;
+        } else if (ext === '.xlsx' || ext === '.xls') {
+          // 尝试读为 CSV（只读第一个 sheet）
+          const XLSX = await import('xlsx');
+          const wb = XLSX.readFile(fp);
+          text = wb.SheetNames.map(n => XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\n');
+        } else {
+          results.push('');
+          continue;
+        }
+        if (text.length > MAX_LEN) {
+          text = text.slice(0, MAX_LEN) + '\n…[文件过长，已截断]';
+        }
+        results.push(text);
+      } catch {
+        results.push('');
+      }
+    }
+    return results;
   });
 
   ipcMain.handle(

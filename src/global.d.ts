@@ -29,6 +29,7 @@ interface VoucherAIContext {
   selectWorkspaceRoot(options?: { defaultPath?: string }): Promise<string | null>;
   selectAnalysisSource(options?: { defaultPath?: string }): Promise<import('./types/api').AnalysisSource | null>;
   selectDocuments(options?: { defaultPath?: string }): Promise<FileInfo[]>;
+  readFileContent(paths: string[]): Promise<string[]>;
   ensureWorkspaceFolder(params: {
     rootPath: string;
     clientName: string;
