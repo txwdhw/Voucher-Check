@@ -9,14 +9,88 @@ function formatElapsed(seconds: number): string {
   return m > 0 ? `${m}m${s.toString().padStart(2, '0')}s` : `${s}s`;
 }
 
-function fileIcon(ext: string): { label: string; color: string } {
+function fileIcon(ext: string): { svg: JSX.Element; color: string } {
   const e = ext.toLowerCase();
-  if (e === 'xlsx' || e === 'xls' || e === 'csv') return { label: 'XLS', color: '#1e8c5e' };
-  if (e === 'docx' || e === 'doc') return { label: 'DOC', color: '#2b7cd3' };
-  if (e === 'pdf') return { label: 'PDF', color: '#d93838' };
-  if (e === 'txt' || e === 'md') return { label: 'TXT', color: '#6b7280' };
-  if (e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'gif' || e === 'webp') return { label: 'IMG', color: '#c2721e' };
-  return { label: ext.slice(0, 3).toUpperCase() || 'FILE', color: '#6b7280' };
+  // Excel / 电子表格
+  if (e === 'xlsx' || e === 'xls' || e === 'csv') {
+    return {
+      color: '#1e8c5e',
+      svg: (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <line x1="3" y1="9" x2="21" y2="9" />
+          <line x1="3" y1="15" x2="21" y2="15" />
+          <line x1="9" y1="3" x2="9" y2="21" />
+        </svg>
+      ),
+    };
+  }
+  // Word / 文档
+  if (e === 'docx' || e === 'doc') {
+    return {
+      color: '#2b7cd3',
+      svg: (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="16" y2="17" />
+        </svg>
+      ),
+    };
+  }
+  // PDF
+  if (e === 'pdf') {
+    return {
+      color: '#d93838',
+      svg: (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="7" y1="17" x2="13" y2="17" />
+          <line x1="7" y1="13" x2="17" y2="13" />
+          <line x1="7" y1="13" x2="7" y2="17" />
+        </svg>
+      ),
+    };
+  }
+  // 图片
+  if (e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'gif' || e === 'webp' || e === 'bmp' || e === 'svg') {
+    return {
+      color: '#c2721e',
+      svg: (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" />
+          <polyline points="21 15 16 10 5 21" />
+        </svg>
+      ),
+    };
+  }
+  // 文本 / Markdown
+  if (e === 'txt' || e === 'md') {
+    return {
+      color: '#6b7280',
+      svg: (
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="13" y2="17" />
+        </svg>
+      ),
+    };
+  }
+  // 通用文件
+  return {
+    color: '#6b7280',
+    svg: (
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+        <polyline points="13 2 13 9 20 9" />
+      </svg>
+    ),
+  };
 }
 
 export function MessageList() {
@@ -110,8 +184,8 @@ export function MessageList() {
                       title={`双击打开：${file.name}`}
                       onDoubleClick={() => window.voucherAI.openPath(file.path)}
                     >
-                      <span className="file-thumb-icon" style={{ background: icon.color }}>
-                        {icon.label}
+                      <span className="file-thumb-icon" style={{ background: icon.color, color: '#fff' }}>
+                        {icon.svg}
                       </span>
                       <span className="file-thumb-info">
                         <strong>{file.name}</strong>
