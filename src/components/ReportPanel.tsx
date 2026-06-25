@@ -682,12 +682,22 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
-          <button onClick={() => {
+          <button onClick={async () => {
             setContextMenu(null);
-            if (menuArtifact.path) {
-              void window.voucherAI.openPath(menuArtifact.path);
-            } else {
-              void openWithLocalApp(menuArtifact);
+            let targetPath = menuArtifact.path;
+            if (!targetPath) {
+              // 先保存，获取文件路径
+              const result = await window.voucherAI.saveArtifact({
+                title: menuArtifact.title,
+                type: menuArtifact.type,
+                content: menuArtifact.content
+              });
+              targetPath = result.path;
+            }
+            if (targetPath) {
+              // 打开文件所在文件夹
+              const dir = targetPath.replace(/[\\/][^\\/]+$/, '');
+              void window.voucherAI.openPath(dir);
             }
           }}>
             <IconFolder />
