@@ -265,19 +265,18 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             }
           },
           (result) => {
+            const finalAnswer = fullContent || result.answer || '模型未返回内容，请重试。';
             if (!messageCreated) {
-              // 无 chunk 到达（invoke 先于 IPC 事件 resolve）
-              const content = fullContent || result.answer || '模型未返回内容，请重试。';
-              addMessage({ id: msgId, role: 'assistant', content });
+              addMessage({ id: msgId, role: 'assistant', content: finalAnswer });
             } else {
-              const finalAnswer = fullContent || result.answer;
               updateMessage(msgId, finalAnswer);
-              // 检查是否应转为产出文档
-              const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
-              if (artifact) {
-                addArtifact(artifact);
-                updateMessage(msgId, buildArtifactChatReceipt(artifact.title, artifact.type));
-              }
+            }
+            // 无论是否流式 chunk，都检查产出
+            const artifact = buildArtifactCandidate(text, finalAnswer, scopeId ?? 'unscoped');
+            if (artifact) {
+              addArtifact(artifact);
+              if (messageCreated) updateMessage(msgId, finalAnswer);
+              addMessage({ id: crypto.randomUUID(), role: 'system', content: `✅ 已产出「${artifact.title}」到右侧面板` });
             }
             setRunning(false);
             resolve();
