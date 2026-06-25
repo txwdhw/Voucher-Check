@@ -23,6 +23,26 @@ import icoZip from 'file-icon-vectors/dist/icons/vivid/zip.svg?raw';
 import icoRar from 'file-icon-vectors/dist/icons/vivid/rar.svg?raw';
 import icoBlank from 'file-icon-vectors/dist/icons/vivid/blank.svg?raw';
 
+
+// 净化 SVG：提取 <style> 中的色值转为行内 fill，消除跨图标 CSS 类名冲突
+function sanitizeSvg(raw: string): string {
+  const styleMatch = raw.match(/<style>([^<]*)<\/style>/);
+  if (!styleMatch) return raw;
+  const css = styleMatch[1];
+  const classFills: Record<string, string> = {};
+  const re = /\.(st\d+)\s*\{[^}]*fill\s*:\s*([^;}]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(css)) !== null) {
+    classFills[m[1]] = m[2].trim();
+  }
+  let result = raw.replace(/<style>[^<]*<\/style>/g, '');
+  result = result.replace(/\bid="Layer_1"\s*/g, '');
+  for (const [cls, fill] of Object.entries(classFills)) {
+    result = result.replace(new RegExp('class="' + cls + '"', 'g'), 'fill="' + fill + '"');
+  }
+  return result;
+}
+
 const fileIconMap: Record<string, string> = {
   xlsx: icoXlsx, xls: icoXls, csv: icoCsv,
   docx: icoDocx, doc: icoDoc,
@@ -40,7 +60,7 @@ function formatElapsed(seconds: number): string {
 }
 
 function fileIconMarkup(ext: string): string {
-  return fileIconMap[ext.toLowerCase()] ?? icoBlank;
+  return sanitizeSvg(fileIconMap[ext.toLowerCase()] ?? icoBlank);
 }
 
 export function MessageList() {
