@@ -2,6 +2,7 @@ import { app, dialog, shell, type IpcMain } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   AnalysisSource,
   FileInfo,
@@ -105,10 +106,15 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
           const r = await mammoth.extractRawText({ path: fp });
           text = r.value;
         } else if (ext === '.pdf') {
-          // PDF text extraction requires a proper parser like pdfjs-dist
-          // For now, skip binary PDF — most PDFs need OCR or structured extraction
-          results.push('');
-          continue;
+          const buf = await fs.readFile(fp);
+          const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+          const pages: string[] = [];
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            pages.push(content.items.map((item: any) => item.str).join(' '));
+          }
+          text = pages.join('\n');
         } else if (ext === '.xlsx' || ext === '.xls') {
           // 尝试读为 CSV（只读第一个 sheet）
           const XLSX = await import('xlsx');
