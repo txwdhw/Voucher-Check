@@ -1813,9 +1813,24 @@ select,
   height: 34px;
   place-items: center;
   border-radius: 50%;
+  border: 0;
   background: var(--green);
   color: white;
-  font-size: 18px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.send-icon-button:hover:not(:disabled) {
+  transform: scale(1.08);
+  box-shadow: 0 2px 8px rgba(0,0,0,.15);
+}
+
+.send-icon-button:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.send-icon-button svg {
+  display: block;
 }
 
 .send-icon-button:disabled {
