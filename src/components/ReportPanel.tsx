@@ -682,22 +682,16 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
-          {menuArtifact.path ? (
-            <button onClick={() => {
-              setContextMenu(null);
-              void window.voucherAI.openPath(menuArtifact.path!);
-            }}>
-              <IconFolder />
-              <span>查看路径</span>
-              <small className="artifact-path-hint">{menuArtifact.path}</small>
-            </button>
-          ) : null}
           <button onClick={() => {
             setContextMenu(null);
-            void openWithLocalApp(menuArtifact);
+            if (menuArtifact.path) {
+              void window.voucherAI.openPath(menuArtifact.path);
+            } else {
+              void openWithLocalApp(menuArtifact);
+            }
           }}>
-            <IconOpen />
-            <span>打开文件</span>
+            <IconFolder />
+            <span>打开所在文件夹</span>
           </button>
           <button className="danger" onClick={() => {
             setContextMenu(null);
@@ -716,14 +710,6 @@ function IconFolder() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
       <path d="M3 6h7l2 2h9v10H3z" />
-    </svg>
-  );
-}
-
-function IconOpen() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M10 4H4v16h16V10M14 4h6v6M20 4L10 14" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
