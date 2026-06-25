@@ -60,7 +60,8 @@ function formatElapsed(seconds: number): string {
 }
 
 function fileIconMarkup(ext: string): string {
-  return sanitizeSvg(fileIconMap[ext.toLowerCase()] ?? icoBlank);
+  const key = ext.replace(/^\./, '').toLowerCase();
+  return sanitizeSvg(fileIconMap[key] ?? icoBlank);
 }
 
 export function MessageList() {
