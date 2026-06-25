@@ -31,6 +31,9 @@ const voucherAI = {
   selectAnalysisSource(options?: { defaultPath?: string }): Promise<AnalysisSource | null> {
     return ipcRenderer.invoke('files:select-analysis-source', options);
   },
+  selectDocuments(options?: { defaultPath?: string }): Promise<FileInfo[]> {
+    return ipcRenderer.invoke('files:select-documents', options);
+  },
   ensureWorkspaceFolder(params: {
     rootPath: string;
     clientName: string;

@@ -99,6 +99,28 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     }
   }
 
+  async function selectDocuments() {
+    if (!activeClientId) {
+      addMessage({
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: '请先在左侧选择客户公司。'
+      });
+      return;
+    }
+
+    const fileInfos = await window.voucherAI.selectDocuments();
+    if (!fileInfos?.length) return;
+
+    const names = fileInfos.map((f) => f.name).join('、');
+    addMessage({
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: `已添加文档：${names}`,
+      files: fileInfos,
+    });
+  }
+
   // ── 图片处理 ──
 
   function handlePaste(event: React.ClipboardEvent) {
@@ -533,7 +555,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <div className="compose-toolbar">
           <ModelPicker activeModelId={activeModelId} onSelect={setActiveModelId} onOpenSettings={onOpenSettings} />
           <div className="compose-tools">
-            <button className="mini-button" title="选择分析月份或文件" onClick={() => void selectAnalysisSource()}>
+            <button className="mini-button" title="添加文档" onClick={() => void selectDocuments()}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M8.5 12.5L14.8 6.2a3.2 3.2 0 014.5 4.5l-8.1 8.1a5 5 0 01-7.1-7.1l8.4-8.4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"/>
                 <path d="M10.2 14.2l6.4-6.4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"/>

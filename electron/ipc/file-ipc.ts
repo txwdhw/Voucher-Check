@@ -73,6 +73,25 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
     };
   });
 
+  ipcMain.handle('files:select-documents', async (_event, options?: SelectPathOptions): Promise<FileInfo[]> => {
+    const result = await dialog.showOpenDialog({
+      title: '选择文档文件',
+      buttonLabel: '添加为附件',
+      defaultPath: options?.defaultPath,
+      filters: [
+        { name: '文档文件', extensions: ['doc', 'docx', 'pdf', 'txt', 'md', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp'] },
+        { name: '全部文件', extensions: ['*'] }
+      ],
+      properties: ['openFile', 'multiSelections']
+    });
+
+    if (result.canceled || !result.filePaths.length) {
+      return [];
+    }
+
+    return readFileInfos(result.filePaths);
+  });
+
   ipcMain.handle(
     'files:ensure-workspace-folder',
     async (_event, params: { rootPath: string; clientName: string; period: string }): Promise<WorkspaceFolder> => {
