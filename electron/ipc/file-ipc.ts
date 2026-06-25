@@ -94,7 +94,6 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
   });
 
   ipcMain.handle('files:read-content', async (_event, filePaths: string[]): Promise<string[]> => {
-    const MAX_LEN = 8000;
     const results: string[] = [];
     for (const fp of filePaths) {
       const ext = path.extname(fp).toLowerCase();
@@ -118,9 +117,6 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
         } else {
           results.push('');
           continue;
-        }
-        if (text.length > MAX_LEN) {
-          text = text.slice(0, MAX_LEN) + '\n…[文件过长，已截断]';
         }
         results.push(text);
       } catch {
