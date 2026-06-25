@@ -741,17 +741,22 @@ function buildArtifactCandidate(prompt: string, answer: string, scopeId: string)
 }
 
 function shouldCreateArtifact(prompt: string, answer: string) {
-  const normalizedPrompt = prompt.toLowerCase().replace(/\s+/g, '');
+  // 从 prompt 中提取用户指令部分（排除文件内容前缀）
+  const userInstruction = prompt.replace(/\[文件:.*?\]\n[\s\S]*?\n\[\/文件\]\n?/g, '').trim();
+  const normalized = (userInstruction || prompt).toLowerCase().replace(/\s+/g, '');
   const hasExplicitCreateAction =
-    /生成|创建|新建|输出|导出|保存|写一份|写一个|写成|整理成|做一份|做一个|制作|起草|拟一份|形成/.test(normalizedPrompt);
+    /生成|创建|新建|输出|导出|保存|写一份|写一个|写成|整理成|做一份|做一个|制作|起草|拟一份|形成|总结|提炼|归纳|概括|提取|汇总|梳理/.test(normalized);
   const hasArtifactTarget =
     /文档|文件|markdown|md|html|网页|页面|落地页|报告|方案|计划|策划案|提纲|大纲|模板|脚本|文章|合同|制度|sop|prd|需求文档|说明书|简历|海报文案|右侧产出|产出栏/.test(
-      normalizedPrompt
+      normalized
     );
-  const explicitHtml = /html|网页|页面|落地页/.test(normalizedPrompt) && hasExplicitCreateAction;
-  const explicitOutputArea = /右侧产出|产出栏|生成到右侧|放到右侧|保存到右侧/.test(normalizedPrompt);
-  // 明确指令（如"生成md文档"）直接产出，不要求字数门槛
-  const explicit = explicitOutputArea || explicitHtml || (hasExplicitCreateAction && hasArtifactTarget);
+  // 分析类动词 + 文档目标 或 分析类动词 + 长回答 都视为产出意图
+  const hasAnalysisIntent = /分析|总结|提炼|归纳|概括|提取|解读|汇总|梳理|看一下|看看|阅读/.test(normalized);
+  const explicitHtml = /html|网页|页面|落地页/.test(normalized) && hasExplicitCreateAction;
+  const explicitOutputArea = /右侧产出|产出栏|生成到右侧|放到右侧|保存到右侧/.test(normalized);
+  const explicit = explicitOutputArea || explicitHtml
+    || (hasExplicitCreateAction && (hasArtifactTarget || hasAnalysisIntent))
+    || (hasAnalysisIntent && hasArtifactTarget);
   return explicit && answer.trim().length >= 20;
 }
 
