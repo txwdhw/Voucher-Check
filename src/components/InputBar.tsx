@@ -166,7 +166,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const userMessage = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: displayText
+      content: displayText,
+      images: hasImages ? [...images] : undefined,
     } as const;
     const conversationHistory = buildModelHistory([...messages, userMessage]);
 

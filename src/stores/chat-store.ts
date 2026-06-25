@@ -27,6 +27,7 @@ export interface ChatMessage {
   id: string;
   role: MessageRole;
   content: string;
+  images?: string[];
   files?: FileInfo[];
   report?: CheckReport;
 }
@@ -104,6 +105,19 @@ type PersistedChatState = Pick<
 
 const seededClientIds = new Set(['client-hengyuan', 'client-yunqi', 'client-ruihe']);
 const defaultWorkspaceRoot = 'D:\\VoucherAI工作空间';
+
+function stripImagesFromMessages(
+  workspaceData: Record<string, WorkspaceData>
+): Record<string, WorkspaceData> {
+  const result: Record<string, WorkspaceData> = {};
+  for (const [key, data] of Object.entries(workspaceData)) {
+    result[key] = {
+      ...data,
+      messages: data.messages.map(({ images: _, ...rest }) => rest),
+    };
+  }
+  return result;
+}
 
 export const useChatStore = create<ChatState>()(
   persist(
@@ -481,7 +495,7 @@ export const useChatStore = create<ChatState>()(
       version: 5,
       partialize: (state) => ({
         clients: state.clients,
-        workspaceData: state.workspaceData,
+        workspaceData: stripImagesFromMessages(state.workspaceData),
         workspaceRoot: state.workspaceRoot,
         activeModelId: state.activeModelId,
         activeClientId: state.activeClientId,

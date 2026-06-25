@@ -68,6 +68,27 @@ export function MessageList() {
           </div>
           <div className="message-body">
             <MessageContent role={message.role} content={message.content} isStreaming={isLastAssistant && isRunning} />
+            {message.images?.length ? (
+              <div className="message-images">
+                {message.images.map((img, i) => (
+                  <div
+                    key={i}
+                    className="message-image-item"
+                    title="点击查看原图"
+                    onClick={() => {
+                      const win = window.open('', '_blank', 'width=800,height=600');
+                      if (win) {
+                        win.document.write(
+                          `<img src="${img}" style="max-width:100%;max-height:100vh;display:block;margin:auto;" alt="原图" />`
+                        );
+                      }
+                    }}
+                  >
+                    <img src={img} alt={`图片 ${i + 1}`} loading="lazy" />
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {message.files?.length ? (
               <div className="file-stack">
                 {message.files.map((file) => (

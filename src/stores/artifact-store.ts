@@ -58,7 +58,20 @@ export const useArtifactStore = create<ArtifactState>()(
     }),
     {
       name: 'voucher-ai-artifacts',
-      version: 1
+      version: 2,
+      partialize: (state) => ({
+        artifacts: state.artifacts,
+        activeArtifactId: state.activeArtifactId,
+      }),
+      merge: (persisted: unknown, current: ArtifactState): ArtifactState => {
+        const p = persisted as Partial<ArtifactState> | null;
+        return {
+          ...current,
+          artifacts: p?.artifacts ?? current.artifacts,
+          activeArtifactId: p?.activeArtifactId ?? current.activeArtifactId,
+          // lastCreatedAt 不持久化，永远用初始 null
+        };
+      },
     }
   )
 );
