@@ -112,11 +112,10 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const fileInfos = await window.voucherAI.selectDocuments();
     if (!fileInfos?.length) return;
 
-    const names = fileInfos.map((f) => f.name).join('、');
     addMessage({
       id: crypto.randomUUID(),
       role: 'user',
-      content: `已添加文档：${names}`,
+      content: '',
       files: fileInfos,
     });
   }
