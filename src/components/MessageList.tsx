@@ -11,72 +11,73 @@ function formatElapsed(seconds: number): string {
 
 function fileIcon(ext: string): { svg: JSX.Element; color: string } {
   const e = ext.toLowerCase();
-  // Excel / 电子表格
+  // Excel / 电子表格 — 表格+柱状图
   if (e === 'xlsx' || e === 'xls' || e === 'csv') {
     return {
-      color: '#1e8c5e',
+      color: '#1a7a4c',
       svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <line x1="3" y1="9" x2="21" y2="9" />
-          <line x1="3" y1="15" x2="21" y2="15" />
-          <line x1="9" y1="3" x2="9" y2="21" />
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="8" width="3" height="12" rx="0.5" />
+          <rect x="8" y="4" width="3" height="16" rx="0.5" />
+          <rect x="13" y="10" width="3" height="10" rx="0.5" />
+          <rect x="18" y="6" width="3" height="14" rx="0.5" />
         </svg>
       ),
     };
   }
-  // Word / 文档
+  // Word / 文档 — 页面+文字行+W标记
   if (e === 'docx' || e === 'doc') {
     return {
-      color: '#2b7cd3',
+      color: '#1a6dd4',
       svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="16" y2="17" />
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 4h16v16H4z" />
+          <line x1="7" y1="9" x2="17" y2="9" />
+          <line x1="7" y1="13" x2="17" y2="13" />
+          <line x1="7" y1="17" x2="12" y2="17" />
+          <polyline points="8 4 8 2 16 2 16 4" />
         </svg>
       ),
     };
   }
-  // PDF
+  // PDF — 文档+红章
   if (e === 'pdf') {
     return {
-      color: '#d93838',
+      color: '#c0392b',
       svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
           <polyline points="14 2 14 8 20 8" />
-          <line x1="7" y1="17" x2="13" y2="17" />
-          <line x1="7" y1="13" x2="17" y2="13" />
-          <line x1="7" y1="13" x2="7" y2="17" />
+          <circle cx="11" cy="14.5" r="2.5" />
+          <path d="M9 16l-1.5 2.5h7" />
         </svg>
       ),
     };
   }
-  // 图片
+  // 图片 — 山景
   if (e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'gif' || e === 'webp' || e === 'bmp' || e === 'svg') {
     return {
-      color: '#c2721e',
+      color: '#c06a1a',
       svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2" />
-          <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" />
-          <polyline points="21 15 16 10 5 21" />
+          <circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none" />
+          <polyline points="3 17 8 13 12 15 16 11 21 17" />
         </svg>
       ),
     };
   }
-  // 文本 / Markdown
+  // 文本 / Markdown — 多行文字
   if (e === 'txt' || e === 'md') {
     return {
-      color: '#6b7280',
+      color: '#5a6268',
       svg: (
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
           <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="13" y2="17" />
+          <line x1="8" y1="12" x2="16" y2="12" />
+          <line x1="8" y1="15" x2="14" y2="15" />
+          <line x1="8" y1="18" x2="11" y2="18" />
         </svg>
       ),
     };
@@ -85,9 +86,9 @@ function fileIcon(ext: string): { svg: JSX.Element; color: string } {
   return {
     color: '#6b7280',
     svg: (
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-        <polyline points="13 2 13 9 20 9" />
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z" />
+        <polyline points="14 2 14 8 20 8" />
       </svg>
     ),
   };
