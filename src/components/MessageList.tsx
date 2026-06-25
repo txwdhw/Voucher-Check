@@ -9,6 +9,16 @@ function formatElapsed(seconds: number): string {
   return m > 0 ? `${m}m${s.toString().padStart(2, '0')}s` : `${s}s`;
 }
 
+function fileIcon(ext: string): { label: string; color: string } {
+  const e = ext.toLowerCase();
+  if (e === 'xlsx' || e === 'xls' || e === 'csv') return { label: 'XLS', color: '#1e8c5e' };
+  if (e === 'docx' || e === 'doc') return { label: 'DOC', color: '#2b7cd3' };
+  if (e === 'pdf') return { label: 'PDF', color: '#d93838' };
+  if (e === 'txt' || e === 'md') return { label: 'TXT', color: '#6b7280' };
+  if (e === 'png' || e === 'jpg' || e === 'jpeg' || e === 'gif' || e === 'webp') return { label: 'IMG', color: '#c2721e' };
+  return { label: ext.slice(0, 3).toUpperCase() || 'FILE', color: '#6b7280' };
+}
+
 export function MessageList() {
   const { messages, progress, isRunning } = useChatStore();
   const latestRef = useRef<HTMLDivElement>(null);
@@ -91,12 +101,25 @@ export function MessageList() {
             ) : null}
             {message.files?.length ? (
               <div className="file-stack">
-                {message.files.map((file) => (
-                  <div className="file-chip" key={file.path}>
-                    <span>{file.name}</span>
-                    <small>{formatSize(file.size)}</small>
-                  </div>
-                ))}
+                {message.files.map((file) => {
+                  const icon = fileIcon(file.extension);
+                  return (
+                    <div
+                      className="file-thumb"
+                      key={file.path}
+                      title={`双击打开：${file.name}`}
+                      onDoubleClick={() => window.voucherAI.openPath(file.path)}
+                    >
+                      <span className="file-thumb-icon" style={{ background: icon.color }}>
+                        {icon.label}
+                      </span>
+                      <span className="file-thumb-info">
+                        <strong>{file.name}</strong>
+                        <small>{formatSize(file.size)}</small>
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             ) : null}
             {message.report ? (

@@ -1639,28 +1639,57 @@ select,
 .file-stack {
   display: grid;
   gap: 6px;
+  margin-top: 8px;
 }
 
-.file-chip,
-.report-summary,
-.progress-row {
+.file-thumb {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.file-chip {
+  gap: 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   background: white;
-  padding: 7px 9px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s;
+  user-select: none;
 }
 
-.file-chip span {
+.file-thumb:hover {
+  border-color: #b8c8bf;
+  box-shadow: 0 1px 4px rgba(0,0,0,.06);
+}
+
+.file-thumb-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  place-items: center;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.file-thumb-info {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.file-thumb-info strong {
+  font-size: 12px;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.file-thumb-info small {
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .report-summary {
