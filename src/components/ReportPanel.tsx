@@ -691,7 +691,7 @@ function ArtifactSection({ artifacts }: { artifacts: GeneratedArtifact[] }) {
             }
           }}>
             <IconFolder />
-            <span>打开所在文件夹</span>
+            <span>查看路径</span>
           </button>
           <button className="danger" onClick={() => {
             setContextMenu(null);
