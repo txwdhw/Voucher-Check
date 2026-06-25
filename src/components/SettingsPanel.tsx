@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AppSettings, McpServerConfig, ModelConfig } from '../types/api';
-import { useChatStore } from '../stores/chat-store';
+import { useChatStore, normalizeWorkspaceRoot } from '../stores/chat-store';
 import { ExemptionCenter } from './ExemptionCenter';
 import { RuleManager } from './RuleManager';
 import { BatchRunner } from './BatchRunner';
@@ -9,14 +9,22 @@ interface SettingsPanelProps {
   onClose: () => void;
 }
 
-type SettingsTab = 'model' | 'mcp' | 'exemption' | 'rules' | 'batch';
+type SettingsTab = 'model' | 'mcp' | 'exemption' | 'rules' | 'batch' | 'general';
+type SettingsGroup = 'ai' | 'voucher' | 'general';
 
-const settingsTabs: Array<{ id: SettingsTab; label: string; description: string; group: string; icon: string }> = [
-  { id: 'model', label: '模型服务', description: 'AI 服务商、模型名、API Key', group: '智能能力', icon: '☁' },
-  { id: 'mcp', label: 'MCP 工具', description: '外部工具服务与鉴权', group: '智能能力', icon: '◇' },
-  { id: 'exemption', label: '豁免中心', description: '试运行、转正、撤销', group: '凭证检查', icon: '✓' },
-  { id: 'rules', label: '规则管理', description: '规则启停、等级、阈值', group: '凭证检查', icon: '⚙' },
-  { id: 'batch', label: '批量跑账套', description: '多账套任务队列', group: '凭证检查', icon: '▦' }
+const settingsGroups: Array<{ id: SettingsGroup; label: string }> = [
+  { id: 'ai', label: '智能能力' },
+  { id: 'voucher', label: '凭证检查' },
+  { id: 'general', label: '通用设置' },
+];
+
+const settingsTabs: Array<{ id: SettingsTab; label: string; description: string; group: SettingsGroup }> = [
+  { id: 'model', label: '模型服务', description: 'AI 服务商、模型名、API Key', group: 'ai' },
+  { id: 'mcp', label: 'MCP 工具', description: '外部工具服务与鉴权', group: 'ai' },
+  { id: 'exemption', label: '豁免中心', description: '试运行、转正、撤销', group: 'voucher' },
+  { id: 'rules', label: '规则管理', description: '规则启停、等级、阈值', group: 'voucher' },
+  { id: 'batch', label: '批量跑账套', description: '多账套任务队列', group: 'voucher' },
+  { id: 'general', label: '工作空间', description: '根目录、通用偏好', group: 'general' },
 ];
 
 const emptyModel: ModelConfig = {
@@ -29,7 +37,9 @@ const emptyModel: ModelConfig = {
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [activeGroup, setActiveGroup] = useState<SettingsGroup>('ai');
   const [activeTab, setActiveTab] = useState<SettingsTab>('model');
+  const [workspaceRootInput, setWorkspaceRootInput] = useState('');
   const [selectedModelId, setSelectedModelId] = useState('deepseek-v4-pro');
   const [provider, setProvider] = useState('DeepSeek V4 Pro');
   const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com');
@@ -51,6 +61,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [mcpErrorMessage, setMcpErrorMessage] = useState('');
   const activeModelId = useChatStore((state) => state.activeModelId);
   const setActiveModelId = useChatStore((state) => state.setActiveModelId);
+  const workspaceRoot = useChatStore((state) => state.workspaceRoot);
+  const setWorkspaceRoot = useChatStore((state) => state.setWorkspaceRoot);
 
   const selectedModel = useMemo(
     () => settings?.models.find((model) => model.id === selectedModelId) ?? emptyModel,
@@ -65,6 +77,24 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   useEffect(() => {
     void refreshSettings();
   }, []);
+
+  useEffect(() => {
+    setWorkspaceRootInput(workspaceRoot);
+  }, [workspaceRoot]);
+
+  function switchGroup(groupId: SettingsGroup) {
+    setActiveGroup(groupId);
+    const firstTab = settingsTabs.find((t) => t.group === groupId);
+    if (firstTab) setActiveTab(firstTab.id);
+  }
+
+  async function handleSelectWorkspaceRoot() {
+    const selected = await window.voucherAI.selectWorkspaceRoot({ defaultPath: workspaceRootInput });
+    if (selected) {
+      setWorkspaceRootInput(selected);
+      setWorkspaceRoot(selected);
+    }
+  }
 
   useEffect(() => {
     setProvider(selectedModel.provider);
@@ -187,50 +217,59 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     <div className="settings-backdrop" role="dialog" aria-modal="true">
       <section className="settings-panel">
         <div className="settings-layout">
-          <nav className="settings-icon-rail" aria-label="设置快捷入口">
-            <div className="settings-user-dot" aria-hidden="true">●</div>
-            {settingsTabs.map((tab) => (
+          <nav className="settings-icon-rail" aria-label="设置分组">
+            {settingsGroups.map((group) => (
               <button
                 type="button"
-                className={activeTab === tab.id ? 'active' : ''}
-                key={tab.id}
-                title={tab.label}
-                onClick={() => setActiveTab(tab.id)}
+                className={activeGroup === group.id ? 'active' : ''}
+                key={group.id}
+                title={group.label}
+                onClick={() => switchGroup(group.id)}
               >
-                <span>{tab.icon}</span>
+                {group.id === 'ai' ? (
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v2H5a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h3l2 3h4l2-3h3a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3h-4V5a3 3 0 0 0-3-3z" />
+                    <circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                    <circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" />
+                  </svg>
+                ) : group.id === 'voucher' ? (
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 11l3 3L22 4" />
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+                  </svg>
+                )}
               </button>
             ))}
           </nav>
 
           <nav className="settings-side-tabs" role="tablist" aria-label="设置分类">
-            <div className="settings-side-title">设置</div>
-            {['智能能力', '凭证检查'].map((group) => (
-              <div className="settings-tab-group" key={group}>
-                <div className="settings-tab-group-title">{group}</div>
-                {settingsTabs.filter((tab) => tab.group === group).map((tab) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    className={activeTab === tab.id ? 'active' : ''}
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                  >
-                    <span className="settings-tab-icon" aria-hidden="true">{tab.icon}</span>
-                    <span className="settings-tab-copy">
-                      <strong>{tab.label}</strong>
-                      <span>{tab.description}</span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+            <div className="settings-side-title">{settingsGroups.find((g) => g.id === activeGroup)?.label}</div>
+            {settingsTabs.filter((tab) => tab.group === activeGroup).map((tab) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={activeTab === tab.id ? 'active' : ''}
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <span className="settings-tab-copy">
+                  <strong>{tab.label}</strong>
+                  <span>{tab.description}</span>
+                </span>
+              </button>
             ))}
           </nav>
 
           <div className="settings-content" role="tabpanel">
             <header className="settings-content-header">
               <div>
-                <span>{settingsTabs.find((tab) => tab.id === activeTab)?.group}</span>
+                <span>{settingsGroups.find((g) => g.id === activeGroup)?.label}</span>
                 <h2>{settingsTabs.find((tab) => tab.id === activeTab)?.label}</h2>
               </div>
               <button className="ghost-button" onClick={onClose}>
@@ -419,6 +458,30 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 <p className="settings-boundary-note">
                   模型 Key 和 MCP Token 只保存在本机应用数据目录。天气、搜索等实时问题会优先走工具能力，不让模型凭记忆编造。
                 </p>
+              </div>
+            ) : null}
+
+            {activeTab === 'general' ? (
+              <div className="settings-section settings-tab-panel">
+                <div className="model-config-form">
+                  <label>
+                    <span>工作空间根目录</span>
+                    <div className="settings-row">
+                      <input
+                        value={workspaceRootInput}
+                        placeholder="D:\VoucherAI工作空间"
+                        onChange={(event) => setWorkspaceRootInput(event.target.value)}
+                        onBlur={() => { if (workspaceRootInput.trim()) setWorkspaceRoot(workspaceRootInput.trim()); }}
+                      />
+                      <button type="button" className="secondary-button" onClick={() => void handleSelectWorkspaceRoot()}>
+                        浏览…
+                      </button>
+                    </div>
+                  </label>
+                  <p className="settings-boundary-note">
+                    客户文件夹将在此目录下按名称自动创建。修改后不会移动已有文件夹。
+                  </p>
+                </div>
               </div>
             ) : null}
 

@@ -2468,45 +2468,38 @@ select,
   display: grid;
   align-content: start;
   justify-items: center;
-  gap: 14px;
+  gap: 8px;
   border-right: 1px solid #d9dedb;
   background: #ffffff;
-  padding: 12px 0;
-}
-
-.settings-user-dot {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--green);
-  color: #ffffff;
-  font-size: 12px;
+  padding: 16px 0;
 }
 
 .settings-icon-rail button {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   place-items: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
-  color: #596663;
-  font-size: 16px;
+  color: #8a9692;
+  transition: background 0.12s, color 0.12s;
 }
 
-.settings-icon-rail button:hover,
-.settings-icon-rail button.active {
+.settings-icon-rail button:hover {
   background: #edf4f1;
+  color: #4f605c;
+}
+
+.settings-icon-rail button.active {
+  background: #e0efe8;
   color: var(--green);
 }
 
 .settings-side-tabs {
   display: grid;
   align-content: start;
-  gap: 14px;
+  gap: 4px;
   border-right: 1px solid #d9dedb;
   background: #f8f9f8;
   padding: 18px 10px;
@@ -2514,70 +2507,39 @@ select,
 
 .settings-side-title {
   color: var(--ink);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 900;
-  padding: 0 10px 4px;
-}
-
-.settings-tab-group {
-  display: grid;
-  gap: 6px;
-}
-
-.settings-tab-group-title {
-  color: #8a9692;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0;
-  padding: 0 10px;
+  padding: 0 10px 10px;
 }
 
 .settings-side-tabs button {
   display: flex;
-  min-height: 44px;
+  min-height: 52px;
   align-items: center;
   gap: 10px;
   width: 100%;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: 12px;
   background: transparent;
   color: var(--ink);
-  padding: 8px 10px;
+  padding: 10px 12px;
   text-align: left;
 }
 
-.settings-side-tabs button:hover,
-.settings-side-tabs button.active {
+.settings-side-tabs button:hover {
   border-color: #d7dedb;
   background: white;
 }
 
 .settings-side-tabs button.active {
-  box-shadow: 0 1px 8px rgb(31 42 42 / 0.08);
-}
-
-.settings-tab-icon {
-  display: grid;
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  place-items: center;
-  border-radius: 7px;
-  background: #edf1ef;
-  color: #4f605c;
-  font-size: 13px;
-  font-weight: 900;
-}
-
-.settings-side-tabs button.active .settings-tab-icon {
-  background: var(--green);
-  color: white;
+  border-color: #b8cec4;
+  background: #edf4f1;
 }
 
 .settings-tab-copy {
   display: grid;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .settings-tab-copy strong,
@@ -2592,13 +2554,12 @@ select,
   color: var(--ink);
   font-size: 13px;
   font-weight: 900;
-  white-space: nowrap;
 }
 
 .settings-tab-copy span {
   color: var(--muted);
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 .settings-content {
@@ -2613,14 +2574,17 @@ select,
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
 .settings-content-header span {
   display: block;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.2;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
 }
 
 .settings-content-header h2 {
