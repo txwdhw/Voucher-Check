@@ -205,24 +205,35 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    // 读取最近一条文件消息中的文件内容注入 prompt（只取最新上传的）
+    // 收集所有未被消费的文件消息中的文件（从末尾向前，遇到无文件的消息停止）
     let finalText = text;
-    const lastFileMsg = [...messages].reverse().find(m => m.files?.length);
-    const newFiles = lastFileMsg?.files ?? [];
-    if (newFiles.length > 0 && lastFileMsg) {
-      const paths = newFiles.map(f => f.path);
+    const pendingFiles: FileInfo[] = [];
+    const consumedMsgIds: string[] = [];
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.files?.length && m.role === 'user') {
+        pendingFiles.unshift(...m.files);  // 保持上传顺序
+        consumedMsgIds.push(m.id);
+      } else if (m.role === 'user' || m.role === 'assistant') {
+        break;  // 遇到对话消息就停止
+      }
+    }
+    if (pendingFiles.length > 0) {
+      const paths = pendingFiles.map(f => f.path);
       const contents = await window.voucherAI.readFileContent(paths);
       const parts: string[] = [];
-      for (let i = 0; i < newFiles.length; i++) {
+      for (let i = 0; i < pendingFiles.length; i++) {
         if (contents[i]) {
-          parts.push(`[文件: ${newFiles[i].name}]\n${contents[i]}\n[/文件]`);
+          parts.push(`[文件: ${pendingFiles[i].name}]\n${contents[i]}\n[/文件]`);
         }
       }
       if (parts.length > 0) {
         finalText = parts.join('\n') + '\n' + text;
       }
-      // 清空已读文件，避免下次发送时重复注入
-      lastFileMsg.files = [];
+      // 清空已消费的文件消息
+      for (const m of messages) {
+        if (consumedMsgIds.includes(m.id)) m.files = [];
+      }
     }
 
     await askModel(finalText, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
