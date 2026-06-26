@@ -35,12 +35,18 @@ const emptyModel: ModelConfig = {
   apiKeyMasked: ''
 };
 
+function isHiddenSettingsModel(model: ModelConfig) {
+  const key = `${model.id} ${model.provider} ${model.model}`.toLowerCase();
+  return model.id === 'auto' || key.includes('ollama');
+}
+
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [activeGroup, setActiveGroup] = useState<SettingsGroup>('ai');
   const [activeTab, setActiveTab] = useState<SettingsTab>('model');
   const [workspaceRootInput, setWorkspaceRootInput] = useState('');
   const [selectedModelId, setSelectedModelId] = useState('deepseek-v4-pro');
+  const [isCreatingModel, setIsCreatingModel] = useState(false);
   const [provider, setProvider] = useState('DeepSeek V4 Pro');
   const [baseUrl, setBaseUrl] = useState('https://api.deepseek.com');
   const [modelName, setModelName] = useState('deepseek-v4-pro');
@@ -65,8 +71,23 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const setWorkspaceRoot = useChatStore((state) => state.setWorkspaceRoot);
 
   const selectedModel = useMemo(
-    () => settings?.models.find((model) => model.id === selectedModelId) ?? emptyModel,
-    [selectedModelId, settings]
+    () =>
+      settings?.models.find((model) => model.id === selectedModelId) ??
+      (isCreatingModel
+        ? {
+            id: selectedModelId,
+            provider: provider || '自定义模型',
+            baseUrl,
+            model: modelName,
+            apiKeyMasked: ''
+          }
+        : emptyModel),
+    [baseUrl, isCreatingModel, modelName, provider, selectedModelId, settings]
+  );
+
+  const visibleModels = useMemo(
+    () => settings?.models.filter((model) => !isHiddenSettingsModel(model)) ?? [],
+    [settings]
   );
 
   const editingMcp = useMemo(
@@ -97,13 +118,14 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }
 
   useEffect(() => {
+    if (isCreatingModel) return;
     setProvider(selectedModel.provider);
     setBaseUrl(selectedModel.baseUrl);
     setModelName(selectedModel.model);
     setApiKey('');
     setSaveState('idle');
     setErrorMessage('');
-  }, [selectedModel]);
+  }, [isCreatingModel, selectedModel]);
 
   useEffect(() => {
     if (!editingMcp) return;
@@ -120,14 +142,31 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     setMcpErrorMessage('');
   }, [editingMcp]);
 
-  async function refreshSettings() {
+  async function refreshSettings(preferredModelId?: string) {
     const nextSettings = await window.voucherAI.getSettings();
+    const nextVisibleModels = nextSettings.models.filter((model) => !isHiddenSettingsModel(model));
     setSettings(nextSettings);
     setSelectedModelId(
-      nextSettings.models.some((model) => model.id === 'deepseek-v4-pro')
+      preferredModelId && nextVisibleModels.some((model) => model.id === preferredModelId)
+        ? preferredModelId
+        : nextVisibleModels.some((model) => model.id === nextSettings.activeModelId)
+        ? nextSettings.activeModelId
+        : nextVisibleModels.some((model) => model.id === 'deepseek-v4-pro')
         ? 'deepseek-v4-pro'
-        : nextSettings.activeModelId
+        : nextVisibleModels[0]?.id ?? nextSettings.activeModelId
     );
+  }
+
+  function startCreateModel() {
+    const id = `custom-${Date.now()}`;
+    setIsCreatingModel(true);
+    setSelectedModelId(id);
+    setProvider('');
+    setBaseUrl('');
+    setModelName('');
+    setApiKey('');
+    setSaveState('idle');
+    setErrorMessage('');
   }
 
   async function saveModelConfig() {
@@ -141,9 +180,9 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
       apiKeyMasked: apiKey.trim() ? undefined : selectedModel.apiKeyMasked
     };
 
-    if (!nextConfig.baseUrl || !nextConfig.model) {
+    if (!nextConfig.provider || !nextConfig.baseUrl || !nextConfig.model) {
       setSaveState('error');
-      setErrorMessage('Base URL 和模型名称不能为空。');
+      setErrorMessage('服务商名称、Base URL 和模型名称不能为空。');
       return;
     }
 
@@ -152,7 +191,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     try {
       await window.voucherAI.saveModelConfig(nextConfig);
       setActiveModelId(nextConfig.id);
-      await refreshSettings();
+      setIsCreatingModel(false);
+      await refreshSettings(nextConfig.id);
       setSaveState('saved');
     } catch (error) {
       setSaveState('error');
@@ -210,6 +250,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
   }
 
   function selectModel(model: ModelConfig) {
+    setIsCreatingModel(false);
     setSelectedModelId(model.id);
   }
 
@@ -217,38 +258,20 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
     <div className="settings-backdrop" role="dialog" aria-modal="true">
       <section className="settings-panel">
         <div className="settings-layout">
-          <nav className="settings-icon-rail" aria-label="设置分组">
+          <nav className="settings-group-nav" aria-label="设置分组">
             {settingsGroups.map((group) => (
               <button
                 type="button"
                 className={activeGroup === group.id ? 'active' : ''}
                 key={group.id}
-                title={group.label}
                 onClick={() => switchGroup(group.id)}
               >
-                {group.id === 'ai' ? (
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 2a3 3 0 0 0-3 3v2H5a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h3l2 3h4l2-3h3a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3h-4V5a3 3 0 0 0-3-3z" />
-                    <circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none" />
-                    <circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" />
-                  </svg>
-                ) : group.id === 'voucher' ? (
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9 11l3 3L22 4" />
-                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="3" />
-                    <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-                  </svg>
-                )}
+                {group.label}
               </button>
             ))}
           </nav>
 
           <nav className="settings-side-tabs" role="tablist" aria-label="设置分类">
-            <div className="settings-side-title">{settingsGroups.find((g) => g.id === activeGroup)?.label}</div>
             {settingsTabs.filter((tab) => tab.group === activeGroup).map((tab) => (
               <button
                 type="button"
@@ -267,21 +290,17 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           </nav>
 
           <div className="settings-content" role="tabpanel">
-            <header className="settings-content-header">
-              <div>
-                <span>{settingsGroups.find((g) => g.id === activeGroup)?.label}</span>
-                <h2>{settingsTabs.find((tab) => tab.id === activeTab)?.label}</h2>
-              </div>
+            <div className="settings-content-actions">
               <button className="ghost-button" onClick={onClose}>
                 关闭
               </button>
-            </header>
+            </div>
 
             {activeTab === 'model' ? (
               <div className="settings-section settings-tab-panel">
                 <div className="model-config-grid">
                   <div className="model-list">
-                    {settings?.models.map((model) => (
+                    {visibleModels.map((model) => (
                       <button
                         type="button"
                         className={`model-list-item ${model.id === selectedModelId ? 'selected' : ''}`}
@@ -293,20 +312,30 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                         <small>{model.apiKeyMasked || '未配置 Key'}</small>
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className={`model-list-item model-list-add ${isCreatingModel ? 'selected' : ''}`}
+                      onClick={startCreateModel}
+                    >
+                      <strong>新增自定义模型</strong>
+                      <span>OpenAI 兼容服务商</span>
+                      <small>手动填写 Base URL、模型名和 API Key</small>
+                    </button>
                   </div>
 
                   <div className="model-config-form">
                     <div className="model-config-head">
                       <div>
-                        <strong>{selectedModel.provider}</strong>
-                        <span>{selectedModel.id === activeModelId ? '当前使用中' : '保存后切换为当前模型'}</span>
+                        <strong>{isCreatingModel ? '新增自定义模型' : selectedModel.provider}</strong>
+                        <span>{isCreatingModel ? '保存后会自动切换为当前模型' : selectedModel.id === activeModelId ? '当前使用中' : '保存后切换为当前模型'}</span>
                       </div>
                       <button
                         type="button"
                         className={selectedModel.id === activeModelId ? 'model-active-button' : ''}
+                        disabled={isCreatingModel}
                         onClick={() => setActiveModelId(selectedModel.id)}
                       >
-                        {selectedModel.id === activeModelId ? '使用中' : '仅切换'}
+                        {isCreatingModel ? '待保存' : selectedModel.id === activeModelId ? '使用中' : '仅切换'}
                       </button>
                     </div>
 
@@ -341,7 +370,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                             : '保存后会用于后续 AI 问答和任务路由。'}
                       </span>
                       <button type="button" className="primary-button" disabled={saveState === 'saving'} onClick={() => void saveModelConfig()}>
-                        {saveState === 'saving' ? '保存中' : '保存模型配置'}
+                        {saveState === 'saving' ? '保存中' : isCreatingModel ? '保存自定义模型' : '保存模型配置'}
                       </button>
                     </div>
                   </div>
@@ -456,7 +485,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 )}
 
                 <p className="settings-boundary-note">
-                  模型 Key 和 MCP Token 只保存在本机应用数据目录。天气、搜索等实时问题会优先走工具能力，不让模型凭记忆编造。
+                  模型 Key 和 MCP Token 只保存在本机应用数据目录。联网搜索需要在输入框中主动开启；天气等本地工具能力会按配置使用。
                 </p>
               </div>
             ) : null}
@@ -466,7 +495,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 <div className="model-config-form">
                   <label>
                     <span>工作空间根目录</span>
-                    <div className="settings-row">
+                    <div className="workspace-root-row">
                       <input
                         value={workspaceRootInput}
                         placeholder="D:\VoucherAI工作空间"

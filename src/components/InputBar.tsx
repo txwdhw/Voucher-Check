@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChatStore } from '../stores/chat-store';
 import { useArtifactStore } from '../stores/artifact-store';
 import { builtInModels, MODEL_DISPLAY, resolveModelForTask } from '../model-options';
-import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
+import type { ArtifactType, FileInfo, ImportPreviewResult, ModelConfig } from '../types/api';
 
 interface FilePromptContext {
   parts: string[];
@@ -13,6 +13,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<string[]>([]); // base64 images
   const [isCancelling, setIsCancelling] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [deepReasoningEnabled, setDeepReasoningEnabled] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const consumedFileMsgIds = useRef<Set<string>>(new Set());
@@ -22,6 +24,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const inputHistoryRef = useRef<string[]>([]);
   const activeFileContextRef = useRef<FilePromptContext | null>(null);
   const retryFileContextRef = useRef<FilePromptContext | null>(null);
+  const modelBeforeDeepReasoningRef = useRef<string | null>(null);
   const {
     clients,
     activeClientId,
@@ -49,9 +52,37 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const reportModel = resolveModelForTask(activeModelId, 'report-summary');
   const addArtifact = useArtifactStore((state) => state.addArtifact);
   const clearArtifacts = useArtifactStore((state) => state.clearArtifacts);
+  const isInitialGeneralComposer = !activeClientId && messages.length === 0;
 
   function ensureClientSelected() {
     return Boolean(activeClientId);
+  }
+
+  function toggleDeepReasoning() {
+    if (deepReasoningEnabled) {
+      const previousModelId = modelBeforeDeepReasoningRef.current;
+      modelBeforeDeepReasoningRef.current = null;
+      setDeepReasoningEnabled(false);
+      if (previousModelId && activeModelId === 'deepseek-v4-pro') {
+        setActiveModelId(previousModelId);
+      }
+      return;
+    }
+
+    modelBeforeDeepReasoningRef.current = activeModelId;
+    setDeepReasoningEnabled(true);
+    if (activeModelId !== 'deepseek-v4-pro') {
+      setActiveModelId('deepseek-v4-pro');
+    }
+  }
+
+  function handleModelSelect(modelId: string) {
+    if (deepReasoningEnabled) return;
+    setActiveModelId(modelId);
+  }
+
+  function notifyReasoningModelLocked() {
+    window.alert('当前已开启深度推理，模型已锁定为 DeepSeek V4 Pro。请先关闭深度推理，再切换其他模型。');
   }
 
 
@@ -309,6 +340,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null, modelImages?: string[]) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
+    const requestModelId = deepReasoningEnabled ? 'deepseek-v4-pro' : activeModelId;
     cancelRequestedRef.current = false;
     setRunning(true);
 
@@ -323,10 +355,14 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
         let fullContent = '';
         const cleanup = window.voucherAI.askModelStream(
           {
-            modelId: activeModelId,
+            modelId: requestModelId,
             taskType,
             prompt: text,
             images: modelImages?.length ? modelImages : undefined,
+            options: {
+              webSearch: webSearchEnabled,
+              deepReasoning: deepReasoningEnabled,
+            },
             history,
             context: {
               ...(activeClient
@@ -698,7 +734,47 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
           />
         </div>
         <div className="compose-toolbar">
-          <ModelPicker activeModelId={activeModelId} onSelect={setActiveModelId} onOpenSettings={onOpenSettings} />
+          <div className="compose-left-tools">
+            {!isInitialGeneralComposer ? (
+              <ModelPicker
+                activeModelId={activeModelId}
+                locked={deepReasoningEnabled}
+                lockedReason="当前已开启深度推理，模型锁定为 DeepSeek V4 Pro。请先关闭深度推理，再切换其他模型。"
+                onLockedClick={notifyReasoningModelLocked}
+                onSelect={handleModelSelect}
+                onOpenSettings={onOpenSettings}
+              />
+            ) : null}
+            <button
+              type="button"
+              className={`compose-mode-toggle ${webSearchEnabled ? 'active' : ''}`}
+              aria-pressed={webSearchEnabled}
+              title="联网搜索：开启后会调用搜索工具查询最新政策、新闻或外部网页信息；关闭时只使用模型已有知识、当前对话和已上传资料。"
+              onClick={() => setWebSearchEnabled((value) => !value)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M16.2 16.2 21 21" />
+                <path d="M8.2 11h5.6" />
+                <path d="M11 8.2v5.6" />
+              </svg>
+              <span>联网搜索</span>
+            </button>
+            <button
+              type="button"
+              className={`compose-mode-toggle ${deepReasoningEnabled ? 'active' : ''}`}
+              aria-pressed={deepReasoningEnabled}
+              title="深度推理：开启后使用 DeepSeek V4 Pro，并在开启期间锁定模型；适合复杂分析、推理、方案和长链路问题。关闭后恢复开启前的模型。"
+              onClick={toggleDeepReasoning}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0-3.6 10.8c.4.3.6.8.6 1.3V16h6v-.9c0-.5.2-1 .6-1.3A6 6 0 0 0 12 3Z" />
+                <path d="M9 19h6" />
+                <path d="M10 22h4" />
+              </svg>
+              <span>深度推理</span>
+            </button>
+          </div>
           <div className="compose-tools">
             <button className="mini-button" title="添加文档" onClick={() => void selectDocuments()}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -732,6 +808,19 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       </div>
     </footer>
   );
+}
+
+function isHiddenPickerModel(model: ModelConfig) {
+  const key = `${model.id} ${model.provider} ${model.model}`.toLowerCase();
+  return key.includes('ollama');
+}
+
+function getPickerModelName(modelId: string, model?: ModelConfig) {
+  if (modelId === 'auto') return 'Auto';
+  const display = MODEL_DISPLAY[modelId];
+  if (display) return display.shortName;
+  if (model?.provider && model?.model) return `${model.provider} · ${model.model}`;
+  return model?.model || model?.provider || modelId;
 }
 
 function isVoucherAnalysisIntent(text: string) {
@@ -945,21 +1034,57 @@ function stripThinkingContent(value: string) {
 /** 自定义模型下拉选择器 —— 显示 Logo 圆 + 名称 */
 function ModelPicker({
   activeModelId,
+  locked = false,
+  lockedReason,
+  onLockedClick,
   onSelect,
   onOpenSettings,
 }: {
   activeModelId: string;
+  locked?: boolean;
+  lockedReason?: string;
+  onLockedClick?: () => void;
   onSelect: (id: string) => void;
   onOpenSettings: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
-  const info = MODEL_DISPLAY[activeModelId];
+  const [settingsModels, setSettingsModels] = useState<ModelConfig[]>([]);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const pickerModels = useMemo(() => {
+    const builtInIds = new Set(builtInModels.map((model) => model.id));
+    const customModels = settingsModels.filter((model) => !builtInIds.has(model.id) && !isHiddenPickerModel(model));
+    return [...builtInModels, ...customModels];
+  }, [settingsModels]);
+  const activeModel = pickerModels.find((model) => model.id === activeModelId) ?? settingsModels.find((model) => model.id === activeModelId);
+  const activeModelName = getPickerModelName(activeModelId, activeModel);
+  const pickerTitle = locked && lockedReason
+    ? lockedReason
+    : '选择本次对话使用的模型。开启深度推理后会自动切换并锁定为 DeepSeek V4 Pro。';
+
+  async function refreshModelSettings() {
+    try {
+      const nextSettings = await window.voucherAI.getSettings();
+      setSettingsModels(nextSettings.models);
+    } catch {
+      setSettingsModels([]);
+    }
+  }
+
+  useEffect(() => {
+    void refreshModelSettings();
+  }, []);
+
+  useEffect(() => {
+    if (locked) {
+      setOpen(false);
+    }
+  }, [locked]);
 
   // 点击外部关闭
   useEffect(() => {
     if (!open) return;
+    void refreshModelSettings();
     // 计算 fixed 定位
     if (btnRef.current) {
       const rect = btnRef.current.getBoundingClientRect();
@@ -985,15 +1110,29 @@ function ModelPicker({
   return (
     <div className="model-row">
       <span className="model-row-label">模型</span>
-      <button ref={btnRef} type="button" className="model-picker-btn" onClick={() => setOpen((v) => !v)}>
-        {activeModelId === 'auto' ? 'Auto · 自动' : info?.shortName ?? activeModelId}
+      <button
+        ref={btnRef}
+        type="button"
+        className={`model-picker-btn ${locked ? 'locked' : ''}`}
+        aria-disabled={locked}
+        title={pickerTitle}
+        onClick={() => {
+          if (locked) {
+            onLockedClick?.();
+            return;
+          }
+          setOpen((v) => !v);
+        }}
+      >
+        <span className="model-picker-name">{activeModelName}</span>
         <span className="model-picker-arrow">{open ? '▴' : '▾'}</span>
       </button>
 
       {open ? (
         <div className="model-dropdown" style={dropdownStyle}>
-          {builtInModels.map((model) => {
+          {pickerModels.map((model) => {
             const m = MODEL_DISPLAY[model.id];
+            const capability = model.id === 'auto' ? '自动选择' : m?.capability;
             return (
               <button
                 key={model.id}
@@ -1001,7 +1140,8 @@ function ModelPicker({
                 className={`model-dropdown-item ${model.id === activeModelId ? 'active' : ''}`}
                 onClick={() => { onSelect(model.id); setOpen(false); }}
               >
-                {model.id === 'auto' ? 'Auto · 自动选择' : m?.shortName ?? model.model}
+                <span>{getPickerModelName(model.id, model)}</span>
+                {capability ? <small>{capability}</small> : null}
               </button>
             );
           })}

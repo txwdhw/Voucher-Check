@@ -1,6 +1,6 @@
 import type { IpcMain, WebContents } from 'electron';
 import type { AskModelParams, AskModelResult, CheckReport } from '../../src/types/api.js';
-import { TAX_TOOL_DEFINITIONS, executeTaxTool, searchWeb, setTaxToolContext, setDataSnapshotPath, type TaxToolContext } from '../services/agent-tools.js';
+import { TAX_TOOL_DEFINITIONS, WEB_SEARCH_TOOL_DEFINITION, executeTaxTool, setTaxToolContext, setDataSnapshotPath, type TaxToolContext } from '../services/agent-tools.js';
 import { getRuntimeModelConfig, getModelCapability, type RuntimeModelConfig, type ModelCapability } from './settings-ipc.js';
 import { readFile } from 'fs/promises';
 import { readFileSync, existsSync } from 'fs';
@@ -8,10 +8,11 @@ import { readFileSync, existsSync } from 'fs';
 type TextContent = { type: 'text'; text: string };
 type ImageContent = { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
 type MessageContent = string | (TextContent | ImageContent)[];
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: MessageContent; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
+type ChatToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: MessageContent; tool_call_id?: string; tool_calls?: ChatToolCall[] };
 type ChatResponse = {
   choices?: Array<{
-    message?: { content?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> };
+    message?: { content?: string; tool_calls?: ChatToolCall[] };
     delta?: {
       content?: string;
       reasoning_content?: string;
@@ -122,7 +123,8 @@ async function streamWithToolCallLoop(
       if (!response.ok || !response.body) {
         const errorText = await response.text().catch(() => '');
         console.error(`[llm] stream HTTP ${response.status} | ${errorText}`);
-        sender.send('llm:stream-chunk', { streamId, content: `请求失败：HTTP ${response.status}` });
+        const detail = extractHttpErrorDetail(errorText);
+        sender.send('llm:stream-chunk', { streamId, content: `请求失败：HTTP ${response.status}${detail ? `\n${detail}` : ''}` });
         break;
       }
 
@@ -221,6 +223,7 @@ async function streamWithToolCallLoop(
           content: roundContent || '',
           tool_calls: toolCalls.map(tc => ({
             id: tc.id,
+            type: 'function' as const,
             function: { name: tc.name, arguments: tc.arguments },
           })),
         } as any);
@@ -301,6 +304,14 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         || '';
     setDataSnapshotPath(snapshotPath);
 
+    if (!isWebSearchEnabled(params) && isUnavailableWebSearchIntent(params.prompt)) {
+      return {
+        answer: unavailableWebSearchMessage(),
+        modelId: params.modelId,
+        model: params.modelId
+      };
+    }
+
     const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
     const modelCap = getModelCapability(runtimeModel.id);
 
@@ -323,20 +334,8 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices)
       : '';
 
-    // 联网搜索预处理：LLM 生成精准 query → 搜索 → 注入结果
-    let searchContext = '';
-    if (isSearchIntent(params.prompt)) {
-      try {
-        const query = await generateSearchQuery(params.prompt, runtimeModel);
-        const result = await searchWeb(params.prompt, query);
-        if (result && !result.startsWith('没有搜索到')) {
-          searchContext = `\n\n---\n## 联网搜索结果\n\n> ⚠️ 以下内容来自搜索引擎，请基于此信息回答用户问题。**每条引用必须标注来源链接（Markdown 格式：[来源标题](URL)）**，不得编造不存在的内容。\n\n${result}`;
-        }
-      } catch { /* 搜索失败不影响正常对话 */ }
-    }
-
     const systemPrompt = buildSystemPrompt(params, auditCtx, modelCap.vision);
-    const userPrompt = buildUserPrompt(params, auditCtx) + searchContext;
+    const userPrompt = buildUserPrompt(params, auditCtx);
 
     // 从临时文件读取图片
     const askImageUrls: string[] = [];
@@ -384,6 +383,15 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         || params.context?.report?.data_snapshot_path
         || '';
       setDataSnapshotPath(snapshotPath);
+
+      if (!isWebSearchEnabled(params) && isUnavailableWebSearchIntent(params.prompt)) {
+        const answer = unavailableWebSearchMessage();
+        sender.send('llm:stream-start', { streamId, modelId: params.modelId, model: params.modelId, imageCount: 0 });
+        sender.send('llm:stream-chunk', { streamId, content: answer });
+        sender.send('llm:stream-end', { streamId });
+        return { answer, modelId: params.modelId, model: params.modelId };
+      }
+
       const runtimeModel = await resolveModelWithFallback(params.modelId, params.taskType);
       const modelCap = getModelCapability(runtimeModel.id);
 
@@ -400,17 +408,6 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       }
       const auditCtx = params.context?.report ? buildAuditContext(params.prompt, params.context.report, params, semanticIndices) : '';
 
-      let searchContext = '';
-      if (isSearchIntent(params.prompt)) {
-        try {
-          const query = await generateSearchQuery(params.prompt, runtimeModel);
-          const result = await searchWeb(params.prompt, query);
-          if (result && !result.startsWith('没有搜索到')) {
-            searchContext = `\n\n---\n## 联网搜索结果\n\n${result}`;
-          }
-        } catch { /* 搜索失败不影响 */ }
-      }
-
       const imageUrls: string[] = [];
       if (params.images?.length) {
         for (const img of params.images) {
@@ -422,17 +419,19 @@ export function registerLlmIpc(ipcMain: IpcMain) {
         }
       }
 
-      const streamUserPrompt = buildUserPrompt(params, auditCtx) + searchContext;
+      const streamUserPrompt = buildUserPrompt(params, auditCtx);
       const imageHint = imageUrls.length ? '\n\n[系统提示：用户已上传图片，请仔细查看图片内容。]' : '';
       const streamUserContent: MessageContent = imageUrls.length
         ? [{ type: 'text', text: streamUserPrompt + imageHint }, ...imageUrls.map(url => ({ type: 'image_url' as const, image_url: { url } }))]
         : streamUserPrompt;
 
       const hasClient = Boolean(params.context?.clientName);
-      const STREAM_ESSENTIAL_TOOLS = ['search_file_content', 'web_search'];
-      let tools = TAX_TOOL_DEFINITIONS.filter((t) => STREAM_ESSENTIAL_TOOLS.includes(t.function.name));
+      let tools: any[] = TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'search_file_content');
       if (hasClient && params.context?.dataSnapshotPath) {
         tools = tools.concat(TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'query_financial_data'));
+      }
+      if (isWebSearchEnabled(params)) {
+        tools = tools.concat(WEB_SEARCH_TOOL_DEFINITION);
       }
 
       const messages: ChatMessage[] = [
@@ -608,6 +607,17 @@ async function askModelWithMessages(
   return answer;
 }
 
+function extractHttpErrorDetail(raw: string) {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = JSON.parse(trimmed) as { error?: { message?: string }; message?: string };
+    return parsed.error?.message || parsed.message || trimmed.slice(0, 500);
+  } catch {
+    return trimmed.slice(0, 500);
+  }
+}
+
 // ── 函数调用循环（最多3轮）──
 
 async function askWithFunctionCalling(
@@ -616,10 +626,12 @@ async function askWithFunctionCalling(
   params: AskModelParams
 ): Promise<string> {
   const hasClientContext = Boolean(params.context?.clientName);
-  // 始终提供 web_search 基础工具 + search_file_content 全文搜索
-  let tools = hasClientContext
+  let tools: any[] = hasClientContext
     ? TAX_TOOL_DEFINITIONS
-    : TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'web_search' || t.function.name === 'search_file_content');
+    : TAX_TOOL_DEFINITIONS.filter((t) => t.function.name === 'search_file_content');
+  if (isWebSearchEnabled(params)) {
+    tools = [...tools, WEB_SEARCH_TOOL_DEFINITION];
+  }
   const temperature = hasClientContext ? 0.1 : 0.3;
 
   let currentMessages = [...messages];
@@ -663,7 +675,15 @@ async function askWithFunctionCalling(
 
     // 函数调用
     if (msg?.tool_calls?.length) {
-      currentMessages.push({ role: 'assistant', content: '', tool_calls: msg.tool_calls } as any);
+      currentMessages.push({
+        role: 'assistant',
+        content: '',
+        tool_calls: msg.tool_calls.map((tc) => ({
+          id: tc.id,
+          type: 'function' as const,
+          function: tc.function
+        }))
+      } as any);
 
       for (const tc of msg.tool_calls) {
         let args: Record<string, any> = {};
@@ -747,7 +767,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
       visionEnabled ? '你可以查看并分析用户上传的图片内容。' : '',
       '当前没有选中客户工作区，因此不能声称已经读取某个客户的凭证、报表、检查报告或本地文件。',
       '如果用户询问“这个客户”“本月凭证”“报告里”“资产总计”等依赖具体客户数据的问题，应明确提示用户先在左侧选择客户，再继续。',
-      '需要外部实时信息时可以使用 web_search；不要编造来源或不存在的数据。',
+      webSearchInstruction(params),
     ].filter(Boolean).join('\n');
     const intent = inferTaskIntent(params.prompt);
     return genericPrompt + '\n\n' + getTaskInstructions(intent);
@@ -779,7 +799,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
     '3. **工具仅作后备**：',
     '   - 全文搜索未展示的数据 → `search_file_content`',
     '   - 科目余额表聚合/排序 → `query_financial_data`',
-    '   - 联网查外部信息 → `web_search`',
+    `   - 联网查外部信息：${isWebSearchEnabled(params) ? '用户已开启联网搜索时可使用 web_search；未开启时提示用户先点亮联网搜索' : '未开启，请提示用户先点亮联网搜索'}`,
     '4. **引用数据来源**：注明文件名和 Sheet 名。',
     '',
     '## 常见会计实务差异原因（回答差异类问题时必须参考）',
@@ -798,7 +818,7 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
     '3. **实用导向**：给出可操作的处理建议（具体分录、申报表栏次），而非泛泛而谈。',
     '4. **行业匹配**：考虑' + industryLabel + '行业和' + taxpayerLabel + '的特殊性。',
     '5. **底线意识**：触及虚开发票、隐匿收入、骗取退税等红线问题时，必须明确指出法律后果。',
-    '6. **联网搜索**：税收政策变化等外部信息可使用 `web_search`。',
+    `6. **联网搜索**：${webSearchInstruction(params)}`,
     '',
     auditCtx ? `## 当前引擎检查报告\n${auditCtx}\n\n（注意：以上是引擎产出的问题清单，仅包含规则检查发现的异常。如需查看完整的原始数据，请使用工具查询。）` : ''
   ].filter(Boolean).join('\n');
@@ -808,10 +828,27 @@ function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnab
   return systemPrompt + '\n\n' + getTaskInstructions(intent);
 }
 
-// ── 联网搜索意图检测 ──
+// ── 联网搜索开关 ──
 
-function isSearchIntent(prompt: string): boolean {
+function isWebSearchEnabled(params: AskModelParams): boolean {
+  return params.options?.webSearch === true;
+}
+
+function webSearchInstruction(params: AskModelParams): string {
+  if (isWebSearchEnabled(params)) {
+    return '用户已主动开启“联网搜索”。遇到最新、实时、外部政策、新闻或网页资料问题时，可以调用 web_search 工具，并基于搜索结果回答；不要编造未在搜索结果中出现的来源。';
+  }
+  return '联网搜索未开启。遇到需要最新、实时、联网查询或外部政策检索的问题时，明确告知用户需要先点亮“联网搜索”，不要声称已经联网，也不要编造来源或不存在的数据。';
+}
+
+// ── 联网搜索未开启时的拦截 ──
+
+function isUnavailableWebSearchIntent(prompt: string): boolean {
   return /搜索|搜一下|查一下|网上查|联网查|联网搜索|最新|新闻|实时|政策.*最新|今年[的的]|最近[的的]|现在[的的]|当前政策|最新政策|有什么新|最新的/.test(prompt);
+}
+
+function unavailableWebSearchMessage() {
+  return '当前未开启联网搜索。请先点亮输入框里的“联网搜索”，我再帮你查询最新政策、新闻或外部网页信息。';
 }
 
 // ── LLM 搜索查询词生成 ──

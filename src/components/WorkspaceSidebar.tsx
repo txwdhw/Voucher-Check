@@ -466,14 +466,8 @@ export function WorkspaceSidebar({
     <aside className="workspace-sidebar">
       <div className="product-mark">
         <div className="brand-lockup" aria-label="Voucher Check">
-          <span className="brand-voucher">Voucher</span>
-          <span className="brand-check">Check</span>
+          <span className="brand-name">Voucher Check</span>
           <span className="brand-version">v0.1.0</span>
-          <svg viewBox="0 0 38 38" aria-hidden="true">
-            <path d="M8 6h15l7 7v19H8z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="3" />
-            <path d="M23 6v8h7" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="3" />
-            <path d="M13 22l4 4 8-10" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3.4" />
-          </svg>
         </div>
         <button className="collapse-button" title="隐藏侧栏" onClick={onToggle}>
           <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -487,17 +481,11 @@ export function WorkspaceSidebar({
       <div className="sidebar-actions">
         <button className="sidebar-action secondary sidebar-action-plain" onClick={() => createGeneralConversation()}>
           <span className="sidebar-action-icon"><IconMessagePlus /></span>
-          <span className="sidebar-action-copy">
-            <strong>新增对话</strong>
-            <small>通用问答</small>
-          </span>
+          <span className="sidebar-action-label">新增对话</span>
         </button>
         <button className="sidebar-action secondary sidebar-action-plain" onClick={() => setIsCreating(true)}>
           <span className="sidebar-action-icon"><IconUserPlus /></span>
-          <span className="sidebar-action-copy">
-            <strong>新增客户</strong>
-            <small>客户工作区</small>
-          </span>
+          <span className="sidebar-action-label">新增客户</span>
         </button>
       </div>
 

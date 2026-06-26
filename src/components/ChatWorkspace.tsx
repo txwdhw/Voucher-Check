@@ -6,6 +6,7 @@ import { SettingsPanel } from './SettingsPanel';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { useChatStore } from '../stores/chat-store';
 import { useArtifactStore } from '../stores/artifact-store';
+import workbuddyMascot from '../assets/workbuddy-mascot.png';
 
 export function ChatWorkspace() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -89,14 +90,7 @@ export function ChatWorkspace() {
             {isGeneralEmpty ? (
               <div className="general-empty-heading">
                 <div className="general-empty-logo" aria-hidden="true">
-                  <svg viewBox="0 0 120 120">
-                    <rect x="26" y="30" width="58" height="72" rx="12" fill="#ffffff" stroke="currentColor" strokeWidth="4" />
-                    <path d="M84 46l14 14v42H84z" fill="#d9f0e9" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" />
-                    <path d="M84 46v16h14" fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" />
-                    <path d="M39 68l12 12 24-31" fill="none" stroke="#176b5c" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-                    <circle cx="87" cy="31" r="13" fill="#176b5c" />
-                    <path d="M82 31h10M87 26v10" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
-                  </svg>
+                  <img src={workbuddyMascot} alt="" />
                 </div>
                 <h1>有什么可以帮你？</h1>
               </div>

@@ -178,6 +178,10 @@ export interface AskModelParams {
   taskType: ModelTaskType;
   prompt: string;
   images?: string[];  // base64 encoded images for multimodal models
+  options?: {
+    webSearch?: boolean;
+    deepReasoning?: boolean;
+  };
   history?: Array<{
     role: 'user' | 'assistant';
     content: string;

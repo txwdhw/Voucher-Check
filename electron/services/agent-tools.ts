@@ -104,11 +104,6 @@ const tools: AgentTool[] = [
     name: 'webpage',
     canHandle: (prompt) => extractUrl(prompt) !== null,
     run: readWebPage
-  },
-  {
-    name: 'web-search',
-    canHandle: (prompt) => /搜索|搜一下|查一下|网上查|联网查|最新|新闻|资料|是什么情况/.test(prompt),
-    run: searchWeb
   }
 ];
 
@@ -699,20 +694,6 @@ export const TAX_TOOL_DEFINITIONS = [
   {
     type: 'function' as const,
     function: {
-      name: 'search_tax_policy',
-      description: '搜索最新的中国财税政策、税率变化、优惠延续等。用于回答关于税收优惠政策、税率调整、申报规则等需要最新政策的问题。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '政策搜索关键词，如"小微企业所得税优惠2025"' }
-        },
-        required: ['query']
-      }
-    }
-  },
-  {
-    type: 'function' as const,
-    function: {
       name: 'calculate_tax',
       description: '根据收入/成本金额和纳税人类型计算应缴税额（增值税、企业所得税、附加税）。',
       parameters: {
@@ -818,20 +799,6 @@ export const TAX_TOOL_DEFINITIONS = [
   {
     type: 'function' as const,
     function: {
-      name: 'web_search',
-      description: '搜索互联网获取最新信息。用于查询实时新闻、政策变化、行业动态、市场数据等需要联网才能获取的内容。返回搜索结果摘要和链接。',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string', description: '搜索关键词，用中文描述要搜索的内容' }
-        },
-        required: ['query']
-      }
-    }
-  },
-  {
-    type: 'function' as const,
-    function: {
       name: 'search_file_content',
       description: '【首选工具】在用户上传的所有Excel/CSV文件中全文搜索关键词。当你需要查找某个科目、凭证号、金额、摘要、公司名称等任何信息时，优先使用此工具。它会返回匹配的行及所属文件/Sheet名称。适用于：查找特定科目余额、某个凭证的分录、某笔金额出现在哪些文件、某公司某月的明细等。',
       parameters: {
@@ -895,6 +862,24 @@ export const TAX_TOOL_DEFINITIONS = [
   }
 ];
 
+export const WEB_SEARCH_TOOL_DEFINITION = {
+  type: 'function' as const,
+  function: {
+    name: 'web_search',
+    description: 'Search the public web for latest or external information. Use only when the user explicitly enabled web search for this request.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Concise search query in Chinese or English.'
+        }
+      },
+      required: ['query']
+    }
+  }
+};
+
 // ── 工具执行函数 ──
 
 export async function executeTaxTool(
@@ -902,8 +887,6 @@ export async function executeTaxTool(
   args: Record<string, any>
 ): Promise<string> {
   switch (name) {
-    case 'search_tax_policy':
-      return searchTaxPolicy(args.query ?? '');
     case 'calculate_tax':
       return calculateTax(args.tax_type, args.amount, args.rate);
     case 'check_voucher':
@@ -918,12 +901,12 @@ export async function executeTaxTool(
       return comparePeriods();
     case 'generate_report_section':
       return generateReportSection(args.section_type);
-    case 'web_search':
-      return searchWebByQuery(args.query ?? '');
     case 'query_financial_data':
       return queryFinancialData(args);
     case 'search_file_content':
       return searchFileContent(args.keyword ?? '', args.file_filter ?? '', args.top_n ?? 20);
+    case 'web_search':
+      return searchWeb(args.query ?? '', args.query ?? '');
     case 'create_exemption':
       return createExemptionRequest(args.finding_id, args.reason, args.operator);
     default:

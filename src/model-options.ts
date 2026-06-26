@@ -3,6 +3,7 @@ import type { ModelConfig } from './types/api';
 interface ModelDisplayInfo {
   provider: string;
   shortName: string;
+  capability?: string;
   color: string;
   logo: string;  // 简单 SVG 路径或单字母
 }
@@ -11,9 +12,9 @@ export const MODEL_DISPLAY: Record<string, ModelDisplayInfo> = {
   'auto':          { provider: 'Auto',   shortName: '自动',   color: '#667575', logo: 'A' },
   'deepseek-v4-pro':   { provider: 'DeepSeek', shortName: 'DeepSeek V4 Pro',   color: '#4F46E5', logo: 'D' },
   'deepseek-v4-flash': { provider: 'DeepSeek', shortName: 'DeepSeek V4 Flash', color: '#6366F1', logo: 'D' },
-  'glm':               { provider: '智谱',    shortName: '智谱 GLM-4V（支持图片）', color: '#2563EB', logo: 'G' },
+  'glm':               { provider: '智谱',    shortName: 'GLM-4V', capability: '支持图片', color: '#2563EB', logo: 'G' },
   'kimi':              { provider: '月之暗面', shortName: 'Moonshot Kimi',    color: '#8B5CF6', logo: 'K' },
-  'minimax':           { provider: 'MiniMax',  shortName: 'MiniMax M3（支持图片）', color: '#F97316', logo: 'M' },
+  'minimax':           { provider: 'MiniMax',  shortName: 'MiniMax M3', capability: '支持图片', color: '#F97316', logo: 'M' },
 };
 
 export const builtInModels: ModelConfig[] = [
