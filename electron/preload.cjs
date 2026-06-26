@@ -72,29 +72,47 @@ const voucherAI = {
   },
   askModelStream(params, onChunk, onDone, onError) {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const chunkHandler = (_event, data) => { if (data.streamId === streamId) onChunk(data.content); };
+    let disposed = false;
+    let completed = false;
+
+    const chunkHandler = (_event, data) => {
+      if (!disposed && data.streamId === streamId) onChunk(data.content);
+    };
     const doneHandler = (_event, data) => {
       if (data.streamId !== streamId) return;
       cleanup();
-      onDone({ answer: '', modelId: params.modelId, model: '' });
+      if (!disposed) {
+        completed = true;
+        onDone({ answer: '', modelId: params.modelId, model: '' });
+      }
     };
     const errorHandler = (_event, data) => {
       if (data.streamId !== streamId) return;
       cleanup();
-      onError(data.error);
+      if (!disposed) onError(data.error);
     };
     ipcRenderer.on('llm:stream-chunk', chunkHandler);
     ipcRenderer.on('llm:stream-end', doneHandler);
     ipcRenderer.on('llm:stream-error', errorHandler);
-    ipcRenderer.invoke('llm:ask-stream', params).then((result) => {
-      if (result.answer) { cleanup(); onDone(result); }
-    }).catch((err) => { cleanup(); onError(err.message); });
+    ipcRenderer.invoke('llm:ask-stream', { ...params, streamId }).then((result) => {
+      if (!disposed && !completed && result.answer) {
+        cleanup();
+        completed = true;
+        onDone(result);
+      }
+    }).catch((err) => {
+      cleanup();
+      if (!disposed) onError(err.message);
+    });
     function cleanup() {
       ipcRenderer.removeListener('llm:stream-chunk', chunkHandler);
       ipcRenderer.removeListener('llm:stream-end', doneHandler);
       ipcRenderer.removeListener('llm:stream-error', errorHandler);
     }
-    return cleanup;
+    return () => {
+      disposed = true;
+      cleanup();
+    };
   },
   cancelModelStream() {
     return ipcRenderer.invoke('llm:cancel-stream');

@@ -4,15 +4,28 @@ import { useArtifactStore } from '../stores/artifact-store';
 import { builtInModels, MODEL_DISPLAY, resolveModelForTask } from '../model-options';
 import type { ArtifactType, FileInfo, ImportPreviewResult } from '../types/api';
 
+interface FilePromptContext {
+  parts: string[];
+  consumedMessageIds: string[];
+}
+
 export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [draft, setDraft] = useState('');
   const [images, setImages] = useState<string[]>([]); // base64 images
+  const [isCancelling, setIsCancelling] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const consumedFileMsgIds = useRef<Set<string>>(new Set());
+  const streamCleanupRef = useRef<(() => void) | null>(null);
+  const cancelRequestedRef = useRef(false);
+  const pendingModelResolveRef = useRef<(() => void) | null>(null);
+  const inputHistoryRef = useRef<string[]>([]);
+  const activeFileContextRef = useRef<FilePromptContext | null>(null);
+  const retryFileContextRef = useRef<FilePromptContext | null>(null);
   const {
     clients,
     activeClientId,
+    activeGeneralConversationId,
     workspaceRoot,
     workspaceData,
     industry,
@@ -27,7 +40,8 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     setRunning,
     setProgress,
     activeReport,
-    setActiveWorkspaceFolder
+    setActiveWorkspaceFolder,
+    createGeneralConversation
   } = useChatStore();
   const activeClient = clients.find((client) => client.id === activeClientId) ?? null;
   const activeFolder = activeClientId ? workspaceData[activeClientId]?.folder : null;
@@ -101,15 +115,6 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   }
 
   async function selectDocuments() {
-    if (!activeClientId) {
-      addMessage({
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: '请先在左侧选择客户公司。'
-      });
-      return;
-    }
-
     const fileInfos = await window.voucherAI.selectDocuments();
     if (!fileInfos?.length) return;
 
@@ -158,6 +163,48 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     setImages(prev => prev.filter((_, i) => i !== index));
   }
 
+  function rememberInput(text: string) {
+    if (!text) return;
+    const history = inputHistoryRef.current;
+    if (history[history.length - 1] !== text) {
+      inputHistoryRef.current = [...history, text].slice(-20);
+    }
+  }
+
+  function recallLastInput(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'ArrowUp' || draft.trim()) {
+      return;
+    }
+    const lastInput = inputHistoryRef.current.at(-1);
+    if (!lastInput) {
+      return;
+    }
+    event.preventDefault();
+    setDraft(lastInput);
+    window.setTimeout(() => {
+      const textarea = textareaRef.current;
+      textarea?.focus();
+      textarea?.setSelectionRange(lastInput.length, lastInput.length);
+    }, 0);
+  }
+
+  function consumeFileContext(context: FilePromptContext | null) {
+    for (const messageId of context?.consumedMessageIds ?? []) {
+      consumedFileMsgIds.current.add(messageId);
+    }
+  }
+
+  function retainActiveFileContextForRetry() {
+    if (activeFileContextRef.current?.parts.length) {
+      retryFileContextRef.current = activeFileContextRef.current;
+    }
+  }
+
+  function clearActiveFileContext() {
+    activeFileContextRef.current = null;
+    retryFileContextRef.current = null;
+  }
+
   async function sendMessage() {
     const text = draft.trim();
     const hasImages = images.length > 0;
@@ -165,8 +212,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
       return;
     }
 
-    const scopeId = activeClientId;
-    if (!scopeId) return;
+    const scopeId = activeClientId ?? activeGeneralConversationId ?? createGeneralConversation();
 
     const displayText = text || (hasImages ? `[发送了 ${images.length} 张图片]` : '');
     const userMessage = {
@@ -178,6 +224,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const conversationHistory = buildModelHistory([...messages, userMessage]);
 
     addMessage(userMessage);
+    rememberInput(text);
     setDraft('');
     // 将图片写入临时文件，避免 IPC 传输大 base64 数据丢失
     const imagePaths: string[] = [];
@@ -208,12 +255,14 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
     // 收集所有未被消费的文件消息中的文件（从末尾向前，遇到对话消息停止）
     let finalText = text;
+    const fileContextParts = [...(retryFileContextRef.current?.parts ?? [])];
+    const consumedMessageIds = [...(retryFileContextRef.current?.consumedMessageIds ?? [])];
     const pendingFiles: FileInfo[] = [];
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       if (m.files?.length && m.role === 'user' && !consumedFileMsgIds.current.has(m.id)) {
         pendingFiles.unshift(...m.files);
-        consumedFileMsgIds.current.add(m.id);
+        consumedMessageIds.push(m.id);
       } else if (m.role === 'user' || m.role === 'assistant') {
         break;
       }
@@ -221,22 +270,46 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
     if (pendingFiles.length > 0) {
       const paths = pendingFiles.map(f => f.path);
       const contents = await window.voucherAI.readFileContent(paths);
-      const parts: string[] = [];
       for (let i = 0; i < pendingFiles.length; i++) {
         if (contents[i]) {
-          parts.push(`[文件: ${pendingFiles[i].name}]\n${contents[i]}\n[/文件]`);
+          fileContextParts.push(`[文件: ${pendingFiles[i].name}]\n${contents[i]}\n[/文件]`);
         }
       }
-      if (parts.length > 0) {
-        finalText = parts.join('\n') + '\n' + text;
-      }
+    }
+    activeFileContextRef.current = fileContextParts.length
+      ? { parts: fileContextParts, consumedMessageIds }
+      : null;
+    if (fileContextParts.length > 0) {
+      finalText = fileContextParts.join('\n') + '\n' + text;
     }
 
     await askModel(finalText, conversationHistory, scopeId, imagePaths.length ? imagePaths : undefined);
   }
 
+  async function stopModelResponse() {
+    if (!isRunning || isCancelling) {
+      return;
+    }
+    cancelRequestedRef.current = true;
+    retainActiveFileContextForRetry();
+    setIsCancelling(true);
+    try {
+      streamCleanupRef.current?.();
+      streamCleanupRef.current = null;
+      pendingModelResolveRef.current?.();
+      pendingModelResolveRef.current = null;
+      await window.voucherAI.cancelModelStream();
+    } finally {
+      setRunning(false);
+      setProgress(null);
+      setIsCancelling(false);
+      focusTextareaSoon();
+    }
+  }
+
   async function askModel(text: string, history: Array<{ role: 'user' | 'assistant'; content: string }>, scopeId: string | null, modelImages?: string[]) {
     const taskType = inferModelTaskType(text, Boolean(activeReport));
+    cancelRequestedRef.current = false;
     setRunning(true);
 
     // 提前生成 msgId（处理 preload 竞态：invoke 返回值可能比 chunk IPC 事件先到达），
@@ -246,6 +319,7 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
     try {
       await new Promise<void>((resolve, reject) => {
+        pendingModelResolveRef.current = resolve;
         let fullContent = '';
         const cleanup = window.voucherAI.askModelStream(
           {
@@ -255,17 +329,22 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             images: modelImages?.length ? modelImages : undefined,
             history,
             context: {
-              clientName: activeClient?.name,
-              period: activeClient?.period,
-              industry,
-              taxpayerType: activeClient?.taxpayerType,
-              accountingStandard: activeClient?.accountingStandard,
-              entityType: activeClient?.entityType,
-              report: activeReport,
-              dataSnapshotPath: activeFolder ? `${activeFolder.periodPath}/imported_data.json` : '',
+              ...(activeClient
+                ? {
+                    clientName: activeClient.name,
+                    period: activeClient.period,
+                    industry,
+                    taxpayerType: activeClient.taxpayerType,
+                    accountingStandard: activeClient.accountingStandard,
+                    entityType: activeClient.entityType,
+                    report: activeReport,
+                    dataSnapshotPath: activeFolder ? `${activeFolder.periodPath}/imported_data.json` : '',
+                  }
+                : {}),
             }
           },
           (chunk) => {
+            if (cancelRequestedRef.current) return;
             fullContent += chunk;
             if (!messageCreated) {
               messageCreated = true;
@@ -275,6 +354,12 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             }
           },
           (result) => {
+            if (cancelRequestedRef.current) {
+              setRunning(false);
+              pendingModelResolveRef.current = null;
+              resolve();
+              return;
+            }
             const finalAnswer = fullContent || result.answer || '模型未返回内容，请重试。';
             if (!messageCreated) {
               addMessage({ id: msgId, role: 'assistant', content: finalAnswer });
@@ -286,25 +371,45 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             if (artifact) {
               addArtifact(artifact);
               if (messageCreated) updateMessage(msgId, finalAnswer);
-              addMessage({ id: crypto.randomUUID(), role: 'system', content: `✅ 已产出「${artifact.title}」到右侧面板` });
             }
+            consumeFileContext(activeFileContextRef.current);
+            clearActiveFileContext();
             setRunning(false);
+            streamCleanupRef.current = null;
+            pendingModelResolveRef.current = null;
             resolve();
           },
           (error) => {
+            if (cancelRequestedRef.current) {
+              setRunning(false);
+              pendingModelResolveRef.current = null;
+              resolve();
+              return;
+            }
+            retainActiveFileContextForRetry();
+            streamCleanupRef.current = null;
             if (!messageCreated) {
               addMessage({ id: msgId, role: 'assistant', content: `模型调用失败：${error}` });
             } else {
               updateMessage(msgId, `模型调用失败：${error}`);
             }
             setRunning(false);
+            pendingModelResolveRef.current = null;
             resolve(); // 不 reject，让用户看到错误
           }
         );
+        streamCleanupRef.current = cleanup;
       });
     } catch (error) {
+      if (cancelRequestedRef.current) {
+        setRunning(false);
+        pendingModelResolveRef.current = null;
+        return;
+      }
+      retainActiveFileContextForRetry();
       addMessage({ id: msgId, role: 'assistant', content: `模型调用失败：${error instanceof Error ? error.message : String(error)}` });
       setRunning(false);
+      pendingModelResolveRef.current = null;
     }
   }
 
@@ -431,18 +536,32 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
   }
 
   function clearCurrentArtifacts() {
-    if (!activeClientId) return;
-    clearArtifacts(activeClientId);
+    const scopeId = activeClientId ?? activeGeneralConversationId;
+    if (!scopeId) return;
+    clearArtifacts(scopeId);
     addMessage({
       id: crypto.randomUUID(),
       role: 'assistant',
-      content: '已清空当前客户的所有产出文档。',
+      content: activeClientId ? '已清空当前客户的所有产出文档。' : '已清空当前通用对话的所有产出文档。',
     });
   }
 
   function clearCurrentConversation() {
-    if (!activeClientId) return;
     const store = useChatStore.getState();
+    if (!activeClientId) {
+      const conversationId = activeGeneralConversationId ?? store.activeGeneralConversationId;
+      if (!conversationId) return;
+      const updated = store.generalConversations.map((conversation) =>
+        conversation.id === conversationId
+          ? { ...conversation, messages: [], title: '新对话', updatedAt: new Date().toISOString() }
+          : conversation
+      );
+      useChatStore.setState({
+        generalConversations: updated,
+        messages: [],
+      });
+      return;
+    }
     const data = store.workspaceData[activeClientId];
     const welcomeMessage = {
       id: `welcome-${Date.now()}`,
@@ -565,11 +684,12 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
             ref={textareaRef}
             value={draft}
             rows={2}
-            placeholder={'输入问题，或发送「凭证分析」开始检查…也可粘贴发票/回单图片'}
+            placeholder={activeClient ? '输入问题，或发送「凭证分析」开始检查…也可粘贴发票/回单图片' : ''}
             onFocus={() => {}}
             onPaste={handlePaste}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
+              recallLastInput(event);
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault();
                 void sendMessage();
@@ -591,11 +711,21 @@ export function InputBar({ onOpenSettings }: { onOpenSettings: () => void }) {
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
               </svg>
             </button>
-            <button className="send-icon-button" title="发送" disabled={(!draft.trim() && !images.length) || isRunning} onClick={() => void sendMessage()}>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
+            <button
+              className={`send-icon-button ${isRunning ? 'stop-button' : ''}`}
+              title={isRunning ? '停止 AI 思考' : '发送'}
+              aria-label={isRunning ? '停止 AI 思考' : '发送'}
+              disabled={isRunning ? isCancelling : (!draft.trim() && !images.length)}
+              onClick={() => void (isRunning ? stopModelResponse() : sendMessage())}
+            >
+              {isRunning ? (
+                <span className="stop-square" aria-hidden="true" />
+              ) : (
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="22" y1="2" x2="11" y2="13" />
+                  <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                </svg>
+              )}
             </button>
           </div>
         </div>

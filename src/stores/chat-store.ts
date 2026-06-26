@@ -32,6 +32,14 @@ export interface ChatMessage {
   report?: CheckReport;
 }
 
+export interface GeneralConversation {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 interface WorkspaceData {
   files: FileInfo[];
   messages: ChatMessage[];
@@ -64,6 +72,8 @@ interface UpdateClientInput {
 interface ChatState {
   clients: ClientWorkspace[];
   workspaceData: Record<string, WorkspaceData>;
+  generalConversations: GeneralConversation[];
+  activeGeneralConversationId: string | null;
   workspaceRoot: string;
   activeModelId: string;
   activeClientId: string | null;
@@ -73,6 +83,9 @@ interface ChatState {
   progress: EngineProgress | null;
   activeReport: CheckReport | null;
   isRunning: boolean;
+  setActiveGeneralConversation: (conversationId: string) => void;
+  createGeneralConversation: () => string;
+  deleteGeneralConversation: (conversationId: string) => void;
   setActiveClient: (clientId: string) => void;
   createClient: (input: CreateClientInput) => void;
   deleteClient: (clientId: string) => void;
@@ -97,6 +110,8 @@ type PersistedChatState = Pick<
   ChatState,
   | 'clients'
   | 'workspaceData'
+  | 'generalConversations'
+  | 'activeGeneralConversationId'
   | 'workspaceRoot'
   | 'activeModelId'
   | 'activeClientId'
@@ -119,11 +134,20 @@ function stripImagesFromMessages(
   return result;
 }
 
+function stripImagesFromGeneralConversations(conversations: GeneralConversation[]): GeneralConversation[] {
+  return conversations.map((conversation) => ({
+    ...conversation,
+    messages: conversation.messages.map(({ images: _, ...rest }) => rest),
+  }));
+}
+
 export const useChatStore = create<ChatState>()(
   persist(
     (set) => ({
       clients: [],
       workspaceData: {},
+      generalConversations: [createEmptyGeneralConversation('general-default')],
+      activeGeneralConversationId: 'general-default',
       workspaceRoot: defaultWorkspaceRoot,
       activeModelId: 'auto',
       activeClientId: null,
@@ -133,6 +157,60 @@ export const useChatStore = create<ChatState>()(
       progress: null,
       activeReport: null,
       isRunning: false,
+
+      setActiveGeneralConversation: (conversationId) =>
+        set((state) => {
+          const conversation = state.generalConversations.find((item) => item.id === conversationId);
+          if (!conversation) {
+            return {};
+          }
+          return {
+            activeClientId: null,
+            activeGeneralConversationId: conversation.id,
+            files: [],
+            messages: conversation.messages,
+            activeReport: null,
+            progress: null
+          };
+        }),
+
+      createGeneralConversation: () => {
+        const conversation = createEmptyGeneralConversation();
+        set((state) => ({
+          generalConversations: [conversation, ...state.generalConversations],
+          activeGeneralConversationId: conversation.id,
+          activeClientId: null,
+          files: [],
+          messages: conversation.messages,
+          activeReport: null,
+          progress: null
+        }));
+        return conversation.id;
+      },
+
+      deleteGeneralConversation: (conversationId) =>
+        set((state) => {
+          const remaining = state.generalConversations.filter((item) => item.id !== conversationId);
+          const conversations = remaining.length ? remaining : [createEmptyGeneralConversation()];
+          const activeGeneralConversationId =
+            state.activeGeneralConversationId === conversationId
+              ? conversations[0].id
+              : state.activeGeneralConversationId ?? conversations[0].id;
+          const activeConversation = conversations.find((item) => item.id === activeGeneralConversationId) ?? conversations[0];
+
+          return {
+            generalConversations: conversations,
+            activeGeneralConversationId: activeConversation.id,
+            ...(state.activeClientId
+              ? {}
+              : {
+                  messages: activeConversation.messages,
+                  files: [],
+                  activeReport: null,
+                  progress: null
+                })
+          };
+        }),
 
       setActiveClient: (clientId) =>
         set((state) => {
@@ -331,7 +409,24 @@ export const useChatStore = create<ChatState>()(
       addMessage: (message) =>
         set((state) => {
           if (!state.activeClientId) {
-            return { messages: [...state.messages, message] };
+            const conversations = ensureGeneralConversations(state.generalConversations, state.activeGeneralConversationId);
+            const activeId = state.activeGeneralConversationId ?? conversations[0].id;
+            const updated = conversations.map((conversation) => {
+              if (conversation.id !== activeId) return conversation;
+              const messages = [...conversation.messages, message];
+              return {
+                ...conversation,
+                title: deriveGeneralConversationTitle(conversation, message),
+                messages,
+                updatedAt: new Date().toISOString()
+              };
+            });
+            const activeConversation = updated.find((conversation) => conversation.id === activeId) ?? updated[0];
+            return {
+              generalConversations: sortGeneralConversations(updated),
+              activeGeneralConversationId: activeId,
+              messages: activeConversation.messages
+            };
           }
           const data = getActiveWorkspaceData(state);
           const messages = [...data.messages, message];
@@ -353,7 +448,22 @@ export const useChatStore = create<ChatState>()(
           const update = (msgs: ChatMessage[]) =>
             msgs.map((m) => (m.id === messageId ? { ...m, content } : m));
           if (!state.activeClientId) {
-            return { messages: update(state.messages) };
+            const conversations = ensureGeneralConversations(state.generalConversations, state.activeGeneralConversationId);
+            const activeId = state.activeGeneralConversationId ?? conversations[0].id;
+            const updated = conversations.map((conversation) => {
+              if (conversation.id !== activeId) return conversation;
+              return {
+                ...conversation,
+                messages: update(conversation.messages),
+                updatedAt: new Date().toISOString()
+              };
+            });
+            const activeConversation = updated.find((conversation) => conversation.id === activeId) ?? updated[0];
+            return {
+              generalConversations: sortGeneralConversations(updated),
+              activeGeneralConversationId: activeId,
+              messages: activeConversation.messages
+            };
           }
           const data = getActiveWorkspaceData(state);
           const updatedMessages = update(data.messages);
@@ -492,10 +602,12 @@ export const useChatStore = create<ChatState>()(
     }),
     {
       name: 'voucher-ai-workspaces',
-      version: 5,
+      version: 6,
       partialize: (state) => ({
         clients: state.clients,
         workspaceData: stripImagesFromMessages(state.workspaceData),
+        generalConversations: stripImagesFromGeneralConversations(state.generalConversations),
+        activeGeneralConversationId: state.activeGeneralConversationId,
         workspaceRoot: state.workspaceRoot,
         activeModelId: state.activeModelId,
         activeClientId: state.activeClientId,
@@ -509,13 +621,20 @@ export const useChatStore = create<ChatState>()(
         const workspaceData = Object.fromEntries(
           Object.entries(state.workspaceData ?? {}).filter(([clientId]) => !seededClientIds.has(clientId))
         );
-        const activeClientId = clients.some((client) => client.id === state.activeClientId)
-          ? state.activeClientId ?? null
-          : null;
+        const activeClientId = null;
+        const generalConversations = normalizeGeneralConversations(
+          Array.isArray(state.generalConversations) ? state.generalConversations : [],
+          Array.isArray(state.generalMessages) ? state.generalMessages as ChatMessage[] : []
+        );
+        const activeGeneralConversationId = generalConversations.some((item) => item.id === state.activeGeneralConversationId)
+          ? state.activeGeneralConversationId ?? generalConversations[0].id
+          : generalConversations[0].id;
 
         return {
           clients,
           workspaceData,
+          generalConversations,
+          activeGeneralConversationId,
           activeClientId,
           workspaceRoot: normalizeWorkspaceRoot(state.workspaceRoot),
           activeModelId: state.activeModelId || 'auto',
@@ -527,6 +646,11 @@ export const useChatStore = create<ChatState>()(
 
         state.workspaceRoot = normalizeWorkspaceRoot(state.workspaceRoot);
         state.clients = state.clients.map(normalizeClientWorkspace);
+        state.generalConversations = normalizeGeneralConversations(state.generalConversations);
+        if (!state.generalConversations.some((item) => item.id === state.activeGeneralConversationId)) {
+          state.activeGeneralConversationId = state.generalConversations[0].id;
+        }
+        state.activeClientId = null;
 
         if (state.activeClientId) {
           let client = state.clients.find((item) => item.id === state.activeClientId);
@@ -548,8 +672,10 @@ export const useChatStore = create<ChatState>()(
             state.activeReport = null;
           }
         } else {
+          const conversation = state.generalConversations.find((item) => item.id === state.activeGeneralConversationId) ?? state.generalConversations[0];
+          state.activeGeneralConversationId = conversation.id;
           state.files = [];
-          state.messages = [];
+          state.messages = conversation.messages;
           state.activeReport = null;
         }
 
@@ -575,6 +701,87 @@ function createEmptyWorkspaceData(clientName = '客户', folder: WorkspaceFolder
       }
     ]
   };
+}
+
+function createEmptyGeneralConversation(id?: string): GeneralConversation {
+  const now = new Date().toISOString();
+  return {
+    id: id ?? `general-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    title: '新对话',
+    messages: [],
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function normalizeGeneralConversations(
+  conversations?: unknown,
+  legacyMessages: ChatMessage[] = []
+): GeneralConversation[] {
+  if (Array.isArray(conversations) && conversations.length) {
+    const normalized = conversations
+      .map((item): GeneralConversation | null => {
+        if (!item || typeof item !== 'object') return null;
+        const source = item as Partial<GeneralConversation>;
+        const now = new Date().toISOString();
+        return {
+          id: source.id || `general-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          title: source.title?.trim() || '新对话',
+          messages: Array.isArray(source.messages) ? source.messages : [],
+          createdAt: source.createdAt || now,
+          updatedAt: source.updatedAt || source.createdAt || now
+        };
+      })
+      .filter((item): item is GeneralConversation => Boolean(item));
+    if (normalized.length) {
+      return sortGeneralConversations(normalized);
+    }
+  }
+
+  const fallback = createEmptyGeneralConversation();
+  if (legacyMessages.length) {
+    fallback.messages = legacyMessages;
+    fallback.title = deriveTitleFromMessages(legacyMessages);
+  }
+  return [fallback];
+}
+
+function ensureGeneralConversations(
+  conversations: GeneralConversation[],
+  activeGeneralConversationId: string | null
+): GeneralConversation[] {
+  const normalized = normalizeGeneralConversations(conversations);
+  if (activeGeneralConversationId && normalized.some((item) => item.id === activeGeneralConversationId)) {
+    return normalized;
+  }
+  return normalized;
+}
+
+function sortGeneralConversations(conversations: GeneralConversation[]): GeneralConversation[] {
+  return [...conversations].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+function deriveGeneralConversationTitle(conversation: GeneralConversation, message: ChatMessage): string {
+  if (conversation.title !== '新对话') {
+    return conversation.title;
+  }
+  if (message.role !== 'user' || !message.content.trim()) {
+    return conversation.title;
+  }
+  return makeConversationTitle(message.content);
+}
+
+function deriveTitleFromMessages(messages: ChatMessage[]): string {
+  const firstUserMessage = messages.find((message) => message.role === 'user' && message.content.trim());
+  return firstUserMessage ? makeConversationTitle(firstUserMessage.content) : '新对话';
+}
+
+function makeConversationTitle(content: string): string {
+  const text = content
+    .replace(/\s+/g, ' ')
+    .replace(/\[[^\]]+\]/g, '')
+    .trim();
+  return text.slice(0, 24) || '新对话';
 }
 
 function normalizeClientWorkspace(client: ClientWorkspace): ClientWorkspace {

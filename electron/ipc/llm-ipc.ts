@@ -50,6 +50,7 @@ function estimateTokens(text: string): number {
 
 // ── 响应缓存 ──
 const responseCache = new Map<string, { answer: string; expires: number }>();
+const activeStreamControllers = new Map<string, AbortController>();
 const CACHE_TTL = 5 * 60 * 1000; // 5 分钟
 
 function cacheKey(params: AskModelParams): string {
@@ -70,6 +71,7 @@ async function streamWithToolCallLoop(
   sender: WebContents,
   streamId: string,
   temperature: number,
+  abortSignal?: AbortSignal,
 ): Promise<string> {
   let currentMessages = [...messages];
   let fullContent = '';
@@ -89,6 +91,7 @@ async function streamWithToolCallLoop(
 
   try {
     while (round < maxRounds) {
+      if (abortSignal?.aborted) break;
       round++;
 
       const body: any = {
@@ -110,6 +113,7 @@ async function streamWithToolCallLoop(
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(body),
+            signal: abortSignal,
           },
           0,        // 不重试
           600_000   // 10分钟超时
@@ -135,6 +139,7 @@ async function streamWithToolCallLoop(
 
       try {
         while (true) {
+          if (abortSignal?.aborted) break;
           const { done, value } = await reader.read();
           if (done) break;
 
@@ -265,6 +270,9 @@ async function streamWithToolCallLoop(
       }
     }
   } catch (err) {
+    if (abortSignal?.aborted) {
+      return fullContent;
+    }
     // 顶层异常兜底
     console.error('[llm] unhandled error in streamWithToolCallLoop:', err);
     if (!fullContent) {
@@ -282,12 +290,9 @@ async function streamWithToolCallLoop(
 export function registerLlmIpc(ipcMain: IpcMain) {
   // ── 非流式（保留兼容 + 函数调用 + 缓存）──
   ipcMain.handle('llm:ask', async (_event, params: AskModelParams): Promise<AskModelResult> => {
-    // 必须选择客户后才能对话
-    if (!params.context?.clientName) {
-      return { answer: '请先在左侧选择或创建一个客户，然后在此客户的工作区中进行对话。', modelId: 'system', model: '' };
+    if (params.context?.clientName) {
+      setTaxToolContext(buildTaxContext(params));
     }
-
-    setTaxToolContext(buildTaxContext(params));
 
     // 设置数据快照路径（供 Financial Data Query 工具使用）
     // 注意：始终设置，避免切换客户时残留旧客户的数据路径
@@ -369,7 +374,9 @@ export function registerLlmIpc(ipcMain: IpcMain) {
   // ── 流式 ──
   ipcMain.handle('llm:ask-stream', async (event, params: AskModelParams) => {
     const sender = event.sender;
-    const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const streamId = (params as AskModelParams & { streamId?: string }).streamId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const controller = new AbortController();
+    activeStreamControllers.set(streamId, controller);
 
     try {
       if (params.context?.clientName) setTaxToolContext(buildTaxContext(params));
@@ -435,20 +442,29 @@ export function registerLlmIpc(ipcMain: IpcMain) {
       ];
 
       const answer = await streamWithToolCallLoop(
-        runtimeModel, messages, tools, sender, streamId, temperature
+        runtimeModel, messages, tools, sender, streamId, temperature, controller.signal
       );
       return { answer, modelId: runtimeModel.id, model: runtimeModel.model };
 
     } catch (error: any) {
+      if (controller.signal.aborted) {
+        sender.send('llm:stream-end', { streamId });
+        return { answer: '', modelId: 'cancelled', model: '' };
+      }
       console.error(`[llm] stream error | model=${params.modelId}`, error);
       sender.send('llm:stream-error', { streamId, error: error?.message ?? String(error) });
       return { answer: '', modelId: 'error', model: '' };
+    } finally {
+      activeStreamControllers.delete(streamId);
     }
   });
 
   // ── 流式取消 ──
   ipcMain.handle('llm:cancel-stream', async () => {
-    // 当前仅做标记，实际的 AbortController 需要更复杂的生命周期管理
+    for (const controller of activeStreamControllers.values()) {
+      controller.abort();
+    }
+    activeStreamControllers.clear();
     return { ok: true };
   });
 }
@@ -521,12 +537,26 @@ async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 2, ti
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       const controller = new AbortController();
+      const externalSignal = init.signal;
+      const abortFromExternal = () => controller.abort();
+      if (externalSignal?.aborted) {
+        controller.abort();
+      } else {
+        externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
+      }
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
-      const response = await fetch(url, { ...init, signal: controller.signal });
-      clearTimeout(timeout);
-      return response;
+      try {
+        const response = await fetch(url, { ...init, signal: controller.signal });
+        return response;
+      } finally {
+        clearTimeout(timeout);
+        externalSignal?.removeEventListener('abort', abortFromExternal);
+      }
     } catch (error: any) {
       lastError = error;
+      if (init.signal?.aborted) {
+        throw error;
+      }
       if (attempt < maxRetries) {
         await sleep([1000, 3000][attempt]);
         continue;
@@ -711,6 +741,17 @@ function buildHistoryMessages(params: AskModelParams): Array<{ role: 'user' | 'a
 
 function buildSystemPrompt(params: AskModelParams, auditCtx?: string, visionEnabled?: boolean): string {
   const ctx = params.context;
+  if (!ctx?.clientName) {
+    const genericPrompt = [
+      '你是一个面向财税团队的通用 AI 助手，可以回答财税、写作、方案、代码、表格、办公和一般知识问题。',
+      visionEnabled ? '你可以查看并分析用户上传的图片内容。' : '',
+      '当前没有选中客户工作区，因此不能声称已经读取某个客户的凭证、报表、检查报告或本地文件。',
+      '如果用户询问“这个客户”“本月凭证”“报告里”“资产总计”等依赖具体客户数据的问题，应明确提示用户先在左侧选择客户，再继续。',
+      '需要外部实时信息时可以使用 web_search；不要编造来源或不存在的数据。',
+    ].filter(Boolean).join('\n');
+    const intent = inferTaskIntent(params.prompt);
+    return genericPrompt + '\n\n' + getTaskInstructions(intent);
+  }
   const industryLabel = formatIndustry(ctx?.industry ?? '');
   const taxpayerLabel = formatTaxpayerType(ctx?.taxpayerType ?? '');
   const standardLabel = formatAccountingStandard(ctx?.accountingStandard ?? '');

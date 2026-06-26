@@ -54,6 +54,7 @@ hiddenimports = [
     'voucher_checker.rules_l2',
     'voucher_checker.rules_l3',
     'voucher_checker.ai_explainer',
+    'voucher_checker.document_ocr',
     'voucher_checker.industry_matrix',
     'voucher_checker.config',
     'voucher_checker.config.loader',
@@ -64,6 +65,9 @@ hiddenimports = [
     'voucher_checker.config.thresholds',
     'voucher_checker.config.combinations',
     'voucher_checker.config.strict_vouchers',
+    'fitz',
+    'paddle',
+    'paddleocr',
 ]
 
 a = Analysis(

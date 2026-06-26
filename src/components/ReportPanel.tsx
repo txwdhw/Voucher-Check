@@ -14,13 +14,14 @@ const severityLabels: Record<Severity, string> = {
 export function ReportPanel() {
   const report = useChatStore((state) => state.activeReport);
   const activeClientId = useChatStore((state) => state.activeClientId);
+  const activeGeneralConversationId = useChatStore((state) => state.activeGeneralConversationId);
   const activeClient = useChatStore((state) =>
     state.clients.find((c) => c.id === state.activeClientId) ?? null
   );
   const workspaceData = useChatStore((state) => state.workspaceData);
   const [isArtifactSectionOpen, setIsArtifactSectionOpen] = useState(true);
   const [isVoucherReportOpen, setIsVoucherReportOpen] = useState(true);
-  const scopeId = activeClientId ?? 'unscoped';
+  const scopeId = activeClientId ?? activeGeneralConversationId ?? 'unscoped';
   const artifacts = useArtifactStore((state) => state.artifacts.filter((artifact) => artifact.scopeId === scopeId));
   const displayArtifacts = artifacts;
 

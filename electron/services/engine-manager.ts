@@ -32,6 +32,9 @@ async function resolvePython(): Promise<InterpreterCandidate> {
   const candidates: InterpreterCandidate[] =
     process.platform === 'win32'
       ? [
+          { command: 'py', args: ['-3.12'] },
+          { command: 'py', args: ['-3.11'] },
+          { command: 'py', args: ['-3.10'] },
           { command: 'py', args: ['-3'] },
           { command: 'python', args: [] },
           { command: 'python3', args: [] }
@@ -220,6 +223,28 @@ export class EngineManager {
     return client.request('data.query', params);
   }
 
+  async extractDocumentText(params: {
+    filePath: string;
+    options?: Record<string, unknown>;
+  }): Promise<{
+    ok: boolean;
+    text: string;
+    source: string;
+    warnings: string[];
+    pages: Array<Record<string, unknown>>;
+  }> {
+    const client = await this.ensureClient();
+    return client.request(
+      'document.extract_text',
+      {
+        filePath: normalizePath(params.filePath),
+        cacheDir: normalizePath(path.join(this.options.userDataPath, 'ocr-cache')),
+        options: params.options ?? {}
+      },
+      10 * 60_000
+    );
+  }
+
   async cancelCurrentTask() {
     if (this.client) {
       await this.client.request('engine.cancel', {});
@@ -291,7 +316,8 @@ export class EngineManager {
         PYTHONUTF8: '1',
         PYTHONIOENCODING: 'utf-8',
         PYTHONUNBUFFERED: '1',
-        PYTHONWARNINGS: 'ignore::DeprecationWarning'
+        PYTHONWARNINGS: 'ignore::DeprecationWarning',
+        PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT: '0'
       };
     } else {
       // 开发态：依赖系统 Python
@@ -301,7 +327,12 @@ export class EngineManager {
       if (!existsSync(serverPath)) {
         throw new Error(`Python 引擎入口未找到：${serverPath}`);
       }
-      const interpreter = await resolvePython();
+      const ocrVenvPython = process.platform === 'win32'
+        ? path.join(this.options.projectRoot, '.venv-ocr', 'Scripts', 'python.exe')
+        : path.join(this.options.projectRoot, '.venv-ocr', 'bin', 'python');
+      const interpreter = existsSync(ocrVenvPython)
+        ? { command: ocrVenvPython, args: [] }
+        : await resolvePython();
       const engineDir = path.dirname(serverPath);
       const pythonPath = process.env.PYTHONPATH
         ? `${engineDir}${path.delimiter}${process.env.PYTHONPATH}`
@@ -314,7 +345,8 @@ export class EngineManager {
         PYTHONIOENCODING: 'utf-8',
         PYTHONUNBUFFERED: '1',
         PYTHONPATH: pythonPath,
-        PYTHONWARNINGS: process.env.PYTHONWARNINGS ?? 'ignore::DeprecationWarning'
+        PYTHONWARNINGS: process.env.PYTHONWARNINGS ?? 'ignore::DeprecationWarning',
+        PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT: process.env.PADDLE_PDX_ENABLE_MKLDNN_BYDEFAULT ?? '0'
       };
     }
 

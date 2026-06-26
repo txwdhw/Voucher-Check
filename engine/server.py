@@ -87,6 +87,19 @@ def progress(task_id: str, stage: str, message: str, percent: int) -> None:
     )
 
 
+def _document_extract_text(params: dict[str, Any]) -> dict[str, Any]:
+    from voucher_checker.document_ocr import extract_document_text
+
+    file_path = params.get("filePath") or params.get("file_path")
+    if not file_path:
+        raise ValueError("document.extract_text requires filePath")
+    return extract_document_text(
+        str(file_path),
+        cache_dir=params.get("cacheDir") or params.get("cache_dir"),
+        options=params.get("options") or {},
+    )
+
+
 def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
     request_id = request.get("id")
     method = request.get("method")
@@ -151,6 +164,8 @@ def handle_request(request: dict[str, Any]) -> dict[str, Any] | None:
             result = _threshold_balance_breakdown(params)
         elif method == "data.query":
             result = _data_query(params)
+        elif method == "document.extract_text":
+            result = _document_extract_text(params)
         elif method == "engine.cancel":
             result = {"ok": True}
         elif method == "engine.shutdown":

@@ -31,7 +31,7 @@ export class JsonRpcClient {
     });
   }
 
-  request<T>(method: string, params: unknown): Promise<T> {
+  request<T>(method: string, params: unknown, timeoutMs = 60_000): Promise<T> {
     const id = String(this.nextId++);
     const payload = {
       jsonrpc: '2.0',
@@ -44,7 +44,7 @@ export class JsonRpcClient {
       const timeout = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`Python engine request timed out: ${method}`));
-      }, 60_000);
+      }, timeoutMs);
       this.pending.set(id, {
         resolve: (value) => resolve(value as T),
         reject,

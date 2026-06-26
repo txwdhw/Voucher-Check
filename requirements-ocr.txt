@@ -1,0 +1,7 @@
+# Optional OCR runtime dependencies.
+# PaddlePaddle currently requires a supported Python runtime; use Python 3.10-3.12.
+# Example on this machine:
+#   py -3.12 -m pip install -r requirements.txt -r requirements-ocr.txt
+PyMuPDF>=1.24.0
+paddlepaddle==3.3.1
+paddleocr==3.7.0

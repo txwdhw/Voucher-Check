@@ -2,7 +2,6 @@ import { app, dialog, shell, type IpcMain } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import mammoth from 'mammoth';
-import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type {
   AnalysisSource,
   FileInfo,
@@ -81,7 +80,7 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
       buttonLabel: '添加为附件',
       defaultPath: options?.defaultPath,
       filters: [
-        { name: '文档文件', extensions: ['doc', 'docx', 'pdf', 'txt', 'md', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp'] },
+        { name: '文档文件', extensions: ['doc', 'docx', 'pdf', 'txt', 'md', 'xlsx', 'xls', 'csv', 'png', 'jpg', 'jpeg', 'bmp', 'tif', 'tiff', 'webp'] },
         { name: '全部文件', extensions: ['*'] }
       ],
       properties: ['openFile', 'multiSelections']
@@ -105,16 +104,17 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
         } else if (ext === '.docx') {
           const r = await mammoth.extractRawText({ path: fp });
           text = r.value;
-        } else if (ext === '.pdf') {
-          const buf = await fs.readFile(fp);
-          const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-          const pages: string[] = [];
-          for (let i = 1; i <= pdf.numPages; i++) {
-            const page = await pdf.getPage(i);
-            const content = await page.getTextContent();
-            pages.push(content.items.map((item: any) => item.str).join(' '));
-          }
-          text = pages.join('\n');
+        } else if (ext === '.pdf' || isImageFile(fp)) {
+          const result = await engineManager.extractDocumentText({
+            filePath: fp,
+            options: {
+              mode: 'auto',
+              dpi: 220,
+              language: 'ch',
+              useCache: true
+            }
+          });
+          text = formatDocumentExtractionResult(fp, result);
         } else if (ext === '.xlsx' || ext === '.xls') {
           // 尝试读为 CSV（只读第一个 sheet）
           const XLSX = await import('xlsx');
@@ -125,8 +125,8 @@ export function registerFileIpc(ipcMain: IpcMain, engineManager: EngineManager) 
           continue;
         }
         results.push(text);
-      } catch {
-        results.push('');
+      } catch (error) {
+        results.push(formatFileReadError(fp, error));
       }
     }
     return results;
@@ -332,6 +332,40 @@ async function listAnalysisFiles(directoryPath: string): Promise<string[]> {
 
 function isAnalysisFile(filePath: string): boolean {
   return ['.xlsx', '.xls', '.csv'].includes(path.extname(filePath).toLowerCase());
+}
+
+function isImageFile(filePath: string): boolean {
+  return ['.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'].includes(path.extname(filePath).toLowerCase());
+}
+
+function formatFileReadError(filePath: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return [
+    `[文档识别失败: ${path.basename(filePath)}]`,
+    message || '未知错误',
+  ].join('\n');
+}
+
+function formatDocumentExtractionResult(
+  filePath: string,
+  result: { ok: boolean; text: string; source: string; warnings?: string[] }
+): string {
+  const lines = [
+    `[文档识别: ${path.basename(filePath)}]`,
+    `来源: ${result.source}`,
+  ];
+  if (result.warnings?.length) {
+    lines.push('提示:', ...result.warnings.map((warning) => `- ${warning}`));
+  }
+  if (!result.ok) {
+    lines.push('识别失败。');
+  }
+  if (result.text?.trim()) {
+    lines.push('', result.text.trim());
+  } else {
+    lines.push('', '未识别到可用文本。');
+  }
+  return lines.join('\n');
 }
 
 function inferFileType(filePath: string): FileInfo['type'] {

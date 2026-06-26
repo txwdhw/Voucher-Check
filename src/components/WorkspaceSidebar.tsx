@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { normalizeWorkspaceRoot, useChatStore } from '../stores/chat-store';
-import type { AccountingStandard, TaxpayerType } from '../stores/chat-store';
+import type { AccountingStandard, GeneralConversation, TaxpayerType } from '../stores/chat-store';
 import type { EntityType } from '../types/api';
 import { FieldMappingPanel } from './FieldMappingPanel';
 import { ClientRuleConfigPanel } from './ClientRuleConfigPanel';
@@ -78,8 +78,13 @@ export function WorkspaceSidebar({
   const {
     clients,
     activeClientId,
+    generalConversations,
+    activeGeneralConversationId,
     workspaceRoot,
     workspaceData,
+    setActiveGeneralConversation,
+    createGeneralConversation,
+    deleteGeneralConversation,
     setWorkspaceRoot,
     setActiveClient,
     createClient,
@@ -91,6 +96,8 @@ export function WorkspaceSidebar({
     setActiveWorkspaceFolder
   } = useChatStore();
   const [query, setQuery] = useState('');
+  const [generalOpen, setGeneralOpen] = useState(true);
+  const [showAllGeneral, setShowAllGeneral] = useState(false);
   const [clientsOpen, setClientsOpen] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -131,6 +138,7 @@ export function WorkspaceSidebar({
 
   const [selectedRoot, setSelectedRoot] = useState('');
   const [contextMenu, setContextMenu] = useState<{ clientId: string; x: number; y: number } | null>(null);
+  const [generalContextMenu, setGeneralContextMenu] = useState<{ conversationId: string; x: number; y: number } | null>(null);
   const clientNameInputRef = useRef<HTMLInputElement>(null);
 
   // isCreating 切换为 true 时，输入框还未挂载到 DOM，autoFocus 不可靠 ——
@@ -172,18 +180,25 @@ export function WorkspaceSidebar({
     () => clients.find((client) => client.id === contextMenu?.clientId) ?? null,
     [clients, contextMenu]
   );
+  const menuGeneralConversation = useMemo(
+    () => generalConversations.find((conversation) => conversation.id === generalContextMenu?.conversationId) ?? null,
+    [generalConversations, generalContextMenu]
+  );
+  const visibleGeneralConversations = showAllGeneral ? generalConversations : generalConversations.slice(0, 5);
   useEffect(() => {
-    if (!contextMenu) {
+    if (!contextMenu && !generalContextMenu) {
       return;
     }
 
     function closeMenu() {
       setContextMenu(null);
+      setGeneralContextMenu(null);
     }
 
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setContextMenu(null);
+        setGeneralContextMenu(null);
       }
     }
 
@@ -193,7 +208,7 @@ export function WorkspaceSidebar({
       window.removeEventListener('click', closeMenu);
       window.removeEventListener('keydown', closeOnEscape);
     };
-  }, [contextMenu]);
+  }, [contextMenu, generalContextMenu]);
 
   async function chooseRoot() {
     try {
@@ -413,12 +428,47 @@ export function WorkspaceSidebar({
     });
   }
 
+  function openGeneralMenu(
+    conversationId: string,
+    event: MouseEvent<HTMLButtonElement | HTMLElement>
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    setGeneralContextMenu({
+      conversationId,
+      x: event.clientX,
+      y: event.clientY
+    });
+  }
+
+  async function exportGeneralConversation(conversation: GeneralConversation) {
+    setGeneralContextMenu(null);
+    const result = await window.voucherAI.saveArtifact({
+      title: conversation.title || '通用对话',
+      type: 'markdown',
+      content: formatGeneralConversationExport(conversation),
+    });
+    if (!result.ok) {
+      window.alert(result.message || '导出失败');
+    }
+  }
+
+  function removeGeneralConversation(conversation: GeneralConversation) {
+    setGeneralContextMenu(null);
+    const confirmed = window.confirm(`删除通用对话「${conversation.title}」？此操作不会影响客户数据。`);
+    if (!confirmed) {
+      return;
+    }
+    deleteGeneralConversation(conversation.id);
+  }
+
   return (
     <aside className="workspace-sidebar">
       <div className="product-mark">
         <div className="brand-lockup" aria-label="Voucher Check">
           <span className="brand-voucher">Voucher</span>
           <span className="brand-check">Check</span>
+          <span className="brand-version">v0.1.0</span>
           <svg viewBox="0 0 38 38" aria-hidden="true">
             <path d="M8 6h15l7 7v19H8z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="3" />
             <path d="M23 6v8h7" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="3" />
@@ -435,9 +485,19 @@ export function WorkspaceSidebar({
       </div>
 
       <div className="sidebar-actions">
-        <button className="sidebar-action secondary" onClick={() => setIsCreating(true)}>
-          <span>▣</span>
-          新增客户
+        <button className="sidebar-action secondary sidebar-action-plain" onClick={() => createGeneralConversation()}>
+          <span className="sidebar-action-icon"><IconMessagePlus /></span>
+          <span className="sidebar-action-copy">
+            <strong>新增对话</strong>
+            <small>通用问答</small>
+          </span>
+        </button>
+        <button className="sidebar-action secondary sidebar-action-plain" onClick={() => setIsCreating(true)}>
+          <span className="sidebar-action-icon"><IconUserPlus /></span>
+          <span className="sidebar-action-copy">
+            <strong>新增客户</strong>
+            <small>客户工作区</small>
+          </span>
         </button>
       </div>
 
@@ -527,9 +587,57 @@ export function WorkspaceSidebar({
         </form>
       ) : null}
 
-      <button className="sidebar-title collapsible-title" onClick={() => setClientsOpen((value) => !value)}>
-        <span>客户公司</span>
-        <em>{clientsOpen ? '⌃' : '⌄'}</em>
+      <button className="sidebar-title collapsible-title sidebar-title-row" onClick={() => setGeneralOpen((value) => !value)}>
+        <span className="sidebar-title-main">
+          <IconMessages />
+          <span>通用对话</span>
+        </span>
+        <em>{generalOpen ? '▼' : '▶'}</em>
+      </button>
+
+      {generalOpen ? (
+        <nav className="general-chat-list" aria-label="通用对话">
+          {visibleGeneralConversations.map((conversation) => (
+            <div
+              className="general-chat-item"
+              key={conversation.id}
+              role="button"
+              tabIndex={0}
+              title={conversation.title}
+              onClick={() => setActiveGeneralConversation(conversation.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setActiveGeneralConversation(conversation.id);
+                }
+              }}
+            >
+              <span className="general-chat-title">{conversation.title}</span>
+              <button
+                type="button"
+                className="client-more"
+                title="对话操作"
+                aria-label={`打开 ${conversation.title} 的操作菜单`}
+                onClick={(event) => openGeneralMenu(conversation.id, event)}
+              >
+                <IconDots />
+              </button>
+            </div>
+          ))}
+          {generalConversations.length > 5 ? (
+            <button className="show-more-general" onClick={() => setShowAllGeneral((value) => !value)}>
+              {showAllGeneral ? '收起' : '查看更多'}
+            </button>
+          ) : null}
+        </nav>
+      ) : null}
+
+      <button className="sidebar-title collapsible-title sidebar-title-row" onClick={() => setClientsOpen((value) => !value)}>
+        <span className="sidebar-title-main">
+          <IconBuilding />
+          <span>客户列表</span>
+        </span>
+        <em>{clientsOpen ? '▼' : '▶'}</em>
       </button>
       {clientsOpen ? (
         <input
@@ -632,6 +740,23 @@ export function WorkspaceSidebar({
           <button className="danger" onClick={() => removeClient(menuClient)}>
             <IconTrash />
             <span>移除卡片</span>
+          </button>
+        </div>
+      ) : null}
+
+      {generalContextMenu && menuGeneralConversation ? (
+        <div
+          className="client-context-menu"
+          style={{ left: generalContextMenu.x, top: generalContextMenu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button onClick={() => void exportGeneralConversation(menuGeneralConversation)}>
+            <IconExport />
+            <span>导出对话</span>
+          </button>
+          <button className="danger" onClick={() => removeGeneralConversation(menuGeneralConversation)}>
+            <IconTrash />
+            <span>删除对话</span>
           </button>
         </div>
       ) : null}
@@ -748,6 +873,25 @@ function formatTaxpayerType(value: TaxpayerType) {
   return taxpayerTypes.find((item) => item.id === value)?.label ?? '一般纳税人';
 }
 
+function formatGeneralConversationExport(conversation: GeneralConversation) {
+  const lines = [
+    `# ${conversation.title || '通用对话'}`,
+    '',
+    `- 创建时间：${conversation.createdAt}`,
+    `- 更新时间：${conversation.updatedAt}`,
+    '',
+    '---',
+    ''
+  ];
+
+  for (const message of conversation.messages) {
+    const role = message.role === 'user' ? '用户' : message.role === 'assistant' ? 'AI' : '系统';
+    lines.push(`## ${role}`, '', message.content || '', '');
+  }
+
+  return lines.join('\n');
+}
+
 function formatAccountingStandard(value: AccountingStandard) {
   return accountingStandards.find((item) => item.id === value)?.label ?? '企业会计准则';
 }
@@ -757,6 +901,43 @@ function MenuIcon({ children }: { children: ReactNode }) {
     <svg className="menu-icon" viewBox="0 0 24 24" aria-hidden="true">
       {children}
     </svg>
+  );
+}
+
+function IconMessagePlus() {
+  return (
+    <MenuIcon>
+      <path d="M5 5.8A3.3 3.3 0 0 1 8.3 2.5h7.4A3.3 3.3 0 0 1 19 5.8v5.9a3.3 3.3 0 0 1-3.3 3.3h-4.8L6 19.2v-4.4a3.3 3.3 0 0 1-1-2.4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M12 6.8v4.4M9.8 9h4.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconUserPlus() {
+  return (
+    <MenuIcon>
+      <circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M3.8 19.2a5.7 5.7 0 0 1 10.4-3.2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M18 13.5v6M15 16.5h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconMessages() {
+  return (
+    <MenuIcon>
+      <path d="M5 6.3A3.3 3.3 0 0 1 8.3 3h7.4A3.3 3.3 0 0 1 19 6.3v4.2a3.3 3.3 0 0 1-3.3 3.3h-4.4L7 17.5v-3.9a3.3 3.3 0 0 1-2-3.1z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M8.3 7.7h7.1M8.3 10.7h4.9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
+  );
+}
+
+function IconBuilding() {
+  return (
+    <MenuIcon>
+      <path d="M5 20V5.8A1.8 1.8 0 0 1 6.8 4h7.4A1.8 1.8 0 0 1 16 5.8V20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M16 9h2.2A1.8 1.8 0 0 1 20 10.8V20M3 20h18M8.2 8h4.6M8.2 11.5h4.6M8.2 15h4.6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </MenuIcon>
   );
 }
 
@@ -834,4 +1015,3 @@ function IconExport() {
     </MenuIcon>
   );
 }
-

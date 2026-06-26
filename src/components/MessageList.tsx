@@ -67,29 +67,38 @@ function fileIconMarkup(ext: string): string {
 export function MessageList() {
   const { messages, progress, isRunning } = useChatStore();
   const latestRef = useRef<HTMLDivElement>(null);
-  const showTyping = isRunning && !progress;
-  const [streamStartTime, setStreamStartTime] = useState<number | null>(null);
+  const isAiResponding = isRunning && !progress;
+  const hasActiveAssistantMessage =
+    messages[messages.length - 1]?.role === 'assistant' && Boolean(messages[messages.length - 1]?.content);
+  const showTyping = isAiResponding && !hasActiveAssistantMessage;
+  const [runStartTime, setRunStartTime] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [completedDurations, setCompletedDurations] = useState<Record<string, number>>({});
 
-  // 追踪流式开始时间
+  // 追踪 AI 思考/流式输出的完整耗时，包括首 token 前的等待时间。
   useEffect(() => {
-    if (isRunning && !streamStartTime) {
-      setStreamStartTime(Date.now());
+    if (isAiResponding && !runStartTime) {
+      setRunStartTime(Date.now());
       setElapsed(0);
     }
-    if (!isRunning && streamStartTime) {
-      setStreamStartTime(null);
+    if (!isAiResponding && runStartTime) {
+      const duration = Math.max(1, Math.ceil((Date.now() - runStartTime) / 1000));
+      const lastAssistant = [...messages].reverse().find((message) => message.role === 'assistant' && message.content);
+      if (lastAssistant) {
+        setCompletedDurations((current) => ({ ...current, [lastAssistant.id]: duration }));
+      }
+      setRunStartTime(null);
     }
-  }, [isRunning, streamStartTime]);
+  }, [isAiResponding, messages, runStartTime]);
 
-  // 每秒更新计时器
+  // 高频一点更新，避免 0s 到 1s 的切换显得卡顿。
   useEffect(() => {
-    if (!isRunning || !streamStartTime) return;
+    if (!isAiResponding || !runStartTime) return;
     const timer = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - streamStartTime) / 1000));
+      setElapsed(Math.floor((Date.now() - runStartTime) / 1000));
     }, 200);
     return () => clearInterval(timer);
-  }, [isRunning, streamStartTime]);
+  }, [isAiResponding, runStartTime]);
 
   useEffect(() => {
     latestRef.current?.scrollIntoView({ block: 'end' });
@@ -110,19 +119,17 @@ export function MessageList() {
 
       {messages.map((message, index) => {
         const isLastAssistant = index === messages.length - 1 && message.role === 'assistant' && Boolean(message.content);
+        const completedDuration = completedDurations[message.id];
         return (
         <article
-          className={`message ${message.role}${isRunning && isLastAssistant ? ' streaming' : ''}`}
+          className={`message ${message.role}${isAiResponding && isLastAssistant ? ' streaming' : ''}`}
           key={message.id}
         >
           <div className="message-role">
             {formatRole(message.role)}
-            {isRunning && isLastAssistant && elapsed > 0 ? (
-              <span className="stream-timer">{formatElapsed(elapsed)}</span>
-            ) : null}
           </div>
           <div className="message-body">
-            <MessageContent role={message.role} content={message.content} isStreaming={isLastAssistant && isRunning} />
+            <MessageContent role={message.role} content={message.content} isStreaming={isLastAssistant && isAiResponding} />
             {message.images?.length ? (
               <div className="message-images">
                 {message.images.map((img, i) => (
@@ -171,6 +178,11 @@ export function MessageList() {
               </div>
             ) : null}
           </div>
+          {isAiResponding && isLastAssistant ? (
+            <div className="message-duration">思考时长 {formatElapsed(elapsed)}</div>
+          ) : completedDuration ? (
+            <div className="message-duration">思考时长 {formatElapsed(completedDuration)}</div>
+          ) : null}
         </article>
         );
       })}
@@ -185,6 +197,7 @@ export function MessageList() {
               <span />
             </div>
           </div>
+          <div className="message-duration">思考时长 {formatElapsed(elapsed)}</div>
         </article>
       ) : null}
 

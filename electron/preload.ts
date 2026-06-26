@@ -110,33 +110,39 @@ const voucherAI = {
     onError: (error: string) => void
   ): () => void {
     const streamId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let disposed = false;
+    let completed = false;
 
     const chunkHandler = (_event: any, data: { streamId: string; content: string }) => {
-      if (data.streamId === streamId) onChunk(data.content);
+      if (!disposed && data.streamId === streamId) onChunk(data.content);
     };
     const doneHandler = (_event: any, data: { streamId: string }) => {
       if (data.streamId !== streamId) return;
       cleanup();
-      onDone({ answer: '', modelId: params.modelId, model: '' });
+      if (!disposed) {
+        completed = true;
+        onDone({ answer: '', modelId: params.modelId, model: '' });
+      }
     };
     const errorHandler = (_event: any, data: { streamId: string; error: string }) => {
       if (data.streamId !== streamId) return;
       cleanup();
-      onError(data.error);
+      if (!disposed) onError(data.error);
     };
 
     ipcRenderer.on('llm:stream-chunk', chunkHandler);
     ipcRenderer.on('llm:stream-end', doneHandler);
     ipcRenderer.on('llm:stream-error', errorHandler);
 
-    ipcRenderer.invoke('llm:ask-stream', params).then((result: AskModelResult) => {
-      if (result.answer) {
+    ipcRenderer.invoke('llm:ask-stream', { ...params, streamId }).then((result: AskModelResult) => {
+      if (!disposed && !completed && result.answer) {
         cleanup();
+        completed = true;
         onDone(result);
       }
     }).catch((err: Error) => {
       cleanup();
-      onError(err.message);
+      if (!disposed) onError(err.message);
     });
 
     function cleanup() {
@@ -145,7 +151,10 @@ const voucherAI = {
       ipcRenderer.removeListener('llm:stream-error', errorHandler);
     }
 
-    return cleanup;
+    return () => {
+      disposed = true;
+      cleanup();
+    };
   },
   cancelModelStream(): Promise<{ ok: boolean }> {
     return ipcRenderer.invoke('llm:cancel-stream');
